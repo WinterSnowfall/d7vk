@@ -91,11 +91,17 @@ namespace dxvk {
     
     VkAttachmentReference                                  depthRef;
     std::array<VkAttachmentReference, MaxNumRenderTargets> colorRef;
-    
+
+    // Only expose color slots up to the last one in use, since
+    // devices may support fewer than MaxNumRenderTargets
+    uint32_t colorRefCount = 0;
+
     // Render passes may not require the previous
     // contents of the attachments to be preserved.
     for (uint32_t i = 0; i < MaxNumRenderTargets; i++) {
       if (m_format.color[i].format != VK_FORMAT_UNDEFINED) {
+        colorRefCount = i + 1;
+
         VkAttachmentDescription desc;
         desc.flags            = 0;
         desc.format           = m_format.color[i].format;
@@ -143,7 +149,7 @@ namespace dxvk {
     subpass.pipelineBindPoint         = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.inputAttachmentCount      = 0;
     subpass.pInputAttachments         = nullptr;
-    subpass.colorAttachmentCount      = colorRef.size();
+    subpass.colorAttachmentCount      = colorRefCount;
     subpass.pColorAttachments         = colorRef.data();
     subpass.pResolveAttachments       = nullptr;
     subpass.pDepthStencilAttachment   = &depthRef;

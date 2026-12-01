@@ -477,9 +477,15 @@ namespace dxvk {
       = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
       | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 
+    // Must match the color attachment count of the render pass
+    uint32_t omBlendCount = 0;
+
     for (uint32_t i = 0; i < MaxNumRenderTargets; i++) {
       auto formatInfo = imageFormatInfo(passFormat.color[i].format);
       omBlendAttachments[i] = state.omBlend[i].state();
+
+      if (passFormat.color[i].format != VK_FORMAT_UNDEFINED)
+        omBlendCount = i + 1;
 
       if (!(m_fsOut & (1 << i)) || !formatInfo) {
         omBlendAttachments[i].colorWriteMask = 0;
@@ -662,7 +668,7 @@ namespace dxvk {
     cbInfo.flags                  = 0;
     cbInfo.logicOpEnable          = state.om.enableLogicOp();
     cbInfo.logicOp                = state.om.logicOp();
-    cbInfo.attachmentCount        = DxvkLimits::MaxNumRenderTargets;
+    cbInfo.attachmentCount        = omBlendCount;
     cbInfo.pAttachments           = omBlendAttachments.data();
 
     for (uint32_t i = 0; i < 4; i++)
