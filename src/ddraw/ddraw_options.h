@@ -73,6 +73,9 @@ namespace dxvk {
     /// Report any 8-bit display modes as being 16-bit
     bool mask8BitModes;
 
+    /// Report any 32-bit display modes as being 16-bit
+    bool mask32BitModes;
+
     /// Always use 0.0f and 1.0f as viewport Z values
     bool viewportZCorrection;
 
