@@ -261,6 +261,15 @@ namespace dxvk {
           continue;
         }
 
+        if (unlikely(m_d3dOptions.mask32BitModes && adapterformat == d3d9::D3DFMT_X8R8G8B8)) {
+          static bool s_mode32BitWarningShown;
+
+          if (!std::exchange(s_mode32BitWarningShown, true))
+            Logger::warn("DDrawCommonInterface::CacheDisplayModes: Masking 32-bit display modes");
+
+          continue;
+        }
+
         // Construct a list of fake 8-bit color modes based on the returned 16-bit color modes
         const d3d9::D3DFORMAT enumFormat = adapterformat == d3d9::D3DFMT_P8 ? d3d9::D3DFMT_R5G6B5 : adapterformat;
         // We will always have a valid D3D9 interface at this point

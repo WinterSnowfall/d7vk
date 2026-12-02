@@ -501,9 +501,13 @@ namespace dxvk {
     d3d9::D3DDISPLAYMODE displayMode9;
     d3d9Intf->GetAdapterDisplayMode(0, &displayMode9);
 
+    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+
     const DWORD currentDisplayModeBitDepth = DDrawCommonInterface::GetDisplayModeBitDepth();
-    const bool shouldMask8BitMode = currentDisplayModeBitDepth == 8u && m_commonIntf->GetOptions()->mask8BitModes;
-    const DWORD displayModeBitDepth = !shouldMask8BitMode ? currentDisplayModeBitDepth : 16u;
+    const bool shouldMask8BitMode  = currentDisplayModeBitDepth == 8u  && d3dOptions->mask8BitModes;
+    const bool shouldMask32BitMode = currentDisplayModeBitDepth == 32u && d3dOptions->mask32BitModes;
+    const DWORD displayModeBitDepth = !shouldMask8BitMode && !shouldMask32BitMode ?
+                                      currentDisplayModeBitDepth : 16u;
 
     DDSURFACEDESC2 displayMode = { };
     displayMode.dwSize = sizeof(DDSURFACEDESC2);
