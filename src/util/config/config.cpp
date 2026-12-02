@@ -2166,6 +2166,11 @@ namespace dxvk {
       { "ddraw.forceLegacyPresent",         "True" },
       { "ddraw.reportFreeTextureMemory",   "False" },
     }} },
+    /* Moto Racer                                 *
+     * Won't start unless we report a 16-bit mode */
+    { R"(\\Moto Racer\\game\.exe$)", {{
+      { "ddraw.mask32BitModes",             "True" },
+    }} },
 
   };
 
