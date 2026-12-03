@@ -23,15 +23,18 @@ namespace dxvk::ddrawCaps {
   static constexpr uint32_t MaxIndexCount             = IndexCount[IndexBufferCount - 1];
   static constexpr uint32_t MaxVertexCount            = D3DMAXNUMVERTICES;
 
-  static constexpr uint32_t NumberOfFOURCCCodes       = 6;
+  static constexpr uint32_t NumberOfFOURCCCodes       = 8;
+  // TODO: Also seen on native DDraw: YVU9, IF09, IV32, IV31
   static constexpr DWORD    SupportedFourCCs[]        =
   {
+    MAKEFOURCC('U', 'Y', 'V', 'Y'),
+    MAKEFOURCC('Y', 'U', 'Y', '2'),
+    MAKEFOURCC('Y', 'V', '1', '2'),
     MAKEFOURCC('D', 'X', 'T', '1'),
     MAKEFOURCC('D', 'X', 'T', '2'),
     MAKEFOURCC('D', 'X', 'T', '3'),
     MAKEFOURCC('D', 'X', 'T', '4'),
     MAKEFOURCC('D', 'X', 'T', '5'),
-    MAKEFOURCC('Y', 'U', 'Y', '2'),
   };
 
   // ZBIAS can be an integer from 0 to 16 and needs to be remapped to float

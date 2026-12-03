@@ -240,6 +240,20 @@ namespace dxvk {
       }
     } else if (fmt.dwFlags & DDPF_FOURCC) {
       switch (fmt.dwFourCC) {
+        case MAKEFOURCC('U', 'Y', 'V', 'Y'):
+          d3d9Format = d3d9::D3DFMT_UYVY;
+          break;
+
+        case MAKEFOURCC('Y', 'U', 'Y', '2'):
+          d3d9Format = d3d9::D3DFMT_YUY2;
+          break;
+
+        case MAKEFOURCC('Y', 'V', '1', '2'):
+          d3d9Format = static_cast<d3d9::D3DFORMAT>(MAKEFOURCC('Y', 'V', '1', '2'));
+          break;
+
+        // TODO: Also seen on native DDraw: YVU9, IF09, IV32, IV31
+
         case MAKEFOURCC('D', 'X', 'T', '1'):
           d3d9Format = d3d9::D3DFMT_DXT1;
           break;
@@ -258,10 +272,6 @@ namespace dxvk {
 
         case MAKEFOURCC('D', 'X', 'T', '5'):
           d3d9Format = d3d9::D3DFMT_DXT5;
-          break;
-
-        case MAKEFOURCC('Y', 'U', 'Y', '2'):
-          d3d9Format = d3d9::D3DFMT_YUY2;
           break;
 
         default:
