@@ -517,29 +517,7 @@ namespace dxvk {
     if (unlikely(lpDDSurfaceDesc == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    d3d9::IDirect3D9* d3d9Intf = m_commonIntf->GetD3D9Interface();
-
-    d3d9::D3DDISPLAYMODE displayMode9;
-    d3d9Intf->GetAdapterDisplayMode(0, &displayMode9);
-
-    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
-
-    const DWORD currentDisplayModeBitDepth = DDrawCommonInterface::GetDisplayModeBitDepth();
-    const bool shouldMask8BitMode  = currentDisplayModeBitDepth == 8u  && d3dOptions->mask8BitModes;
-    const bool shouldMask32BitMode = currentDisplayModeBitDepth == 32u && d3dOptions->mask32BitModes;
-    const DWORD displayModeBitDepth = !shouldMask8BitMode && !shouldMask32BitMode ?
-                                      currentDisplayModeBitDepth : 16u;
-
-    DDSURFACEDESC2 displayMode = { };
-    displayMode.dwSize = sizeof(DDSURFACEDESC2);
-    displayMode.dwFlags = DDSD_WIDTH | DDSD_HEIGHT | DDSD_PITCH | DDSD_REFRESHRATE | DDSD_PIXELFORMAT;
-    displayMode.dwWidth = displayMode9.Width;
-    displayMode.dwHeight = displayMode9.Height;
-    displayMode.dwRefreshRate = displayMode9.RefreshRate;
-    displayMode.ddpfPixelFormat = GetPixelFormatForBitDepth(displayModeBitDepth);
-    displayMode.lPitch = displayMode9.Width * (displayMode.ddpfPixelFormat.dwRGBBitCount / 8u);
-
-    *lpDDSurfaceDesc = displayMode;
+    *lpDDSurfaceDesc = m_commonIntf->GetDisplayMode();
 
     return DD_OK;
   }

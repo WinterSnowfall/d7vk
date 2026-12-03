@@ -232,12 +232,33 @@ namespace dxvk {
       return m_origin;
     }
 
-    static void SetDisplayModeBitDepth(DWORD displayModeBitDepth) {
-      s_prevDisplayModeBitDepth = std::exchange(s_displayModeBitDepth, displayModeBitDepth);
+    DDSURFACEDESC2 GetDisplayMode() {
+      d3d9::D3DDISPLAYMODE displayMode9;
+      m_d3d9Intf->GetAdapterDisplayMode(0, &displayMode9);
+
+      // Report 8-bit color if we're on a (default) 32-bit color mode, so that we can handle
+      // stubborn ancient games which will refuse to start unless they get back a 256 color mode
+      const bool shouldReport8BitMode = s_displayModeBitDepth == 32u && m_d3dOptions.report8BitMode;
+      const bool shouldMask8BitMode   = s_displayModeBitDepth == 8u  && m_d3dOptions.mask8BitModes;
+      const bool shouldMask32BitMode  = s_displayModeBitDepth == 32u && m_d3dOptions.mask32BitModes;
+
+      const DWORD displayModeBitDepth = !shouldReport8BitMode ? !shouldMask8BitMode && !shouldMask32BitMode ?
+                                        s_displayModeBitDepth : 16u : 8u;
+
+      DDSURFACEDESC2 displayMode = { };
+      displayMode.dwSize = sizeof(DDSURFACEDESC);
+      displayMode.dwFlags = DDSD_WIDTH | DDSD_HEIGHT | DDSD_PITCH | DDSD_REFRESHRATE | DDSD_PIXELFORMAT;
+      displayMode.dwWidth = displayMode9.Width;
+      displayMode.dwHeight = displayMode9.Height;
+      displayMode.dwRefreshRate = displayMode9.RefreshRate;
+      displayMode.ddpfPixelFormat = GetPixelFormatForBitDepth(displayModeBitDepth);
+      displayMode.lPitch = displayMode9.Width * (displayMode.ddpfPixelFormat.dwRGBBitCount / 8u);
+
+      return displayMode;
     }
 
-    static DWORD GetDisplayModeBitDepth() {
-      return s_displayModeBitDepth;
+    static void SetDisplayModeBitDepth(DWORD displayModeBitDepth) {
+      s_prevDisplayModeBitDepth = std::exchange(s_displayModeBitDepth, displayModeBitDepth);
     }
 
     static void RestoreDisplayModeBitDepth() {
@@ -261,7 +282,7 @@ namespace dxvk {
           continue;
         }
 
-        if (unlikely(m_d3dOptions.mask32BitModes && adapterformat == d3d9::D3DFMT_X8R8G8B8)) {
+        if (unlikely((m_d3dOptions.mask32BitModes || m_d3dOptions.report8BitMode) && adapterformat == d3d9::D3DFMT_X8R8G8B8)) {
           static bool s_mode32BitWarningShown;
 
           if (!std::exchange(s_mode32BitWarningShown, true))
