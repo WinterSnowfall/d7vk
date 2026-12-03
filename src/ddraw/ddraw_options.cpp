@@ -8,6 +8,7 @@ namespace dxvk {
     this->forceSWVP               = config.getOption<bool>("ddraw.forceSWVP",               false);
     this->forceLegacyModeFilter   = config.getOption<bool>("ddraw.forceLegacyModeFilter",   false);
     this->forceLegacyAspectRatio  = config.getOption<bool>("ddraw.forceLegacyAspectRatio",  false);
+    this->alternateModeOrdering   = config.getOption<bool>("ddraw.alternateModeOrdering",   false);
     this->maskLowRefreshRateModes = config.getOption<bool>("ddraw.maskLowRefreshRateModes",  true);
     this->forceWindowResize       = config.getOption<bool>("ddraw.forceWindowResize",       false);
     this->managedVertexBuffers    = config.getOption<bool>("ddraw.managedVertexBuffers",    false);
