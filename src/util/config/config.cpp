@@ -2171,6 +2171,11 @@ namespace dxvk {
     { R"(\\Moto Racer\\game\.exe$)", {{
       { "ddraw.mask32BitModes",             "True" },
     }} },
+    /* Take No Prisoners                          *
+     * Gets rid of a 256 color warning on startup */
+    { R"(\\tnp\.exe$)", {{
+      { "ddraw.report8BitMode",             "True" },
+    }} },
 
   };
 

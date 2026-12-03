@@ -16,6 +16,7 @@ namespace dxvk {
     this->support32BitDepth       = config.getOption<bool>("ddraw.support32BitDepth",        true);
     this->useD24X8forD32          = config.getOption<bool>("ddraw.useD24X8forD32",          false);
     this->useD16forD24X8          = config.getOption<bool>("ddraw.useD16forD24X8",          false);
+    this->report8BitMode          = config.getOption<bool>("ddraw.report8BitMode",          false);
     this->mask8BitModes           = config.getOption<bool>("ddraw.mask8BitModes",           false);
     this->mask32BitModes          = config.getOption<bool>("ddraw.mask32BitModes",          false);
     this->viewportZCorrection     = config.getOption<bool>("ddraw.viewportZCorrection",     false);
