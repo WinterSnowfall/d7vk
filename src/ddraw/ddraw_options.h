@@ -70,6 +70,9 @@ namespace dxvk {
     /// Replaces any use of D24X8 with D16
     bool useD16forD24X8;
 
+    /// Reports 8-bit color instead of 32-bit for the current mode
+    bool report8BitMode;
+
     /// Report any 8-bit display modes as being 16-bit
     bool mask8BitModes;
 
