@@ -1888,10 +1888,12 @@ namespace dxvk {
       { "ddraw.managedVertexBuffers",       "True" },
     }} },
     /* Tomb Raider Chronicles                     *
-     * Fixes missing pause screen background      */
+     * Fixes missing pause screen background,     *
+     * and partially broken video playback        */
     { R"(\\PCTomb5\.exe$)", {{
       { "ddraw.forceLegacyPresent",         "True" },
       { "ddraw.emulateFrontBuffer",         "True" },
+      { "ddraw.alternateModeOrdering",      "True" },
     }} },
     /* Prince of Persia 3D                        */
     { R"(\\POP3D(Demo)?\.exe$)", {{

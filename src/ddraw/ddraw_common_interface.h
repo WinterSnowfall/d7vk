@@ -268,8 +268,6 @@ namespace dxvk {
   private:
 
     inline void CacheDisplayModes(bool enumRefreshRates) {
-      // Enumerate 8-bit color modes first, followed by 16-bit color modes and then
-      // 32-bit color modes, mimicking Nvidia's order of mode enumeration at the time
       static d3d9::D3DFORMAT adapterFormats[3] = { d3d9::D3DFMT_P8, d3d9::D3DFMT_R5G6B5, d3d9::D3DFMT_X8R8G8B8 };
 
       for (auto& adapterformat : adapterFormats) {
@@ -363,21 +361,40 @@ namespace dxvk {
         }
       }
 
-      // We get a particular sort order from D3D9, however we need the
-      // resolutions to be sorted ascending by refresh rate, not descending
-      std::sort(m_displayModes.begin(), m_displayModes.end(),
-        [](const DDSURFACEDESC2& a, const DDSURFACEDESC2& b) {
-          if (a.ddpfPixelFormat.dwRGBBitCount < b.ddpfPixelFormat.dwRGBBitCount) return true;
-          if (a.ddpfPixelFormat.dwRGBBitCount > b.ddpfPixelFormat.dwRGBBitCount) return false;
+      if (unlikely(m_d3dOptions.alternateModeOrdering)) {
+        // Some more stubborn applications will require an alternate/older (Win9x?) mode
+        // enumeration, which is similar to the one below, but with reversed bit depth ordering
+        std::sort(m_displayModes.begin(), m_displayModes.end(),
+          [](const DDSURFACEDESC2& a, const DDSURFACEDESC2& b) {
+            if (a.ddpfPixelFormat.dwRGBBitCount > b.ddpfPixelFormat.dwRGBBitCount) return true;
+            if (a.ddpfPixelFormat.dwRGBBitCount < b.ddpfPixelFormat.dwRGBBitCount) return false;
 
-          if (a.dwWidth < b.dwWidth)   return true;
-          if (a.dwWidth > b.dwWidth)   return false;
+            if (a.dwWidth < b.dwWidth)   return true;
+            if (a.dwWidth > b.dwWidth)   return false;
 
-          if (a.dwHeight < b.dwHeight) return true;
-          if (a.dwHeight > b.dwHeight) return false;
+            if (a.dwHeight < b.dwHeight) return true;
+            if (a.dwHeight > b.dwHeight) return false;
 
-          return a.dwRefreshRate < b.dwRefreshRate;
-      });
+            return a.dwRefreshRate < b.dwRefreshRate;
+        });
+      } else {
+        // The most common ordering mode on Windows XP, shared by both Nvidia
+        // and Matrox, is ascending by bit depth, followed by ascending by
+        // resolution, and lastly ascending by refresh rate
+        std::sort(m_displayModes.begin(), m_displayModes.end(),
+          [](const DDSURFACEDESC2& a, const DDSURFACEDESC2& b) {
+            if (a.ddpfPixelFormat.dwRGBBitCount < b.ddpfPixelFormat.dwRGBBitCount) return true;
+            if (a.ddpfPixelFormat.dwRGBBitCount > b.ddpfPixelFormat.dwRGBBitCount) return false;
+
+            if (a.dwWidth < b.dwWidth)   return true;
+            if (a.dwWidth > b.dwWidth)   return false;
+
+            if (a.dwHeight < b.dwHeight) return true;
+            if (a.dwHeight > b.dwHeight) return false;
+
+            return a.dwRefreshRate < b.dwRefreshRate;
+        });
+      }
     }
 
     bool                              m_isInitialized      = false;

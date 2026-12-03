@@ -46,6 +46,9 @@ namespace dxvk {
     /// Only report modes with 4:3 and 5:4 aspect ratios
     bool forceLegacyAspectRatio;
 
+    /// Sorts modes descending by bit depth (Win9x compatible)
+    bool alternateModeOrdering;
+
     /// Don't report display modes with under 60 Hz refresh rates
     bool maskLowRefreshRateModes;
 

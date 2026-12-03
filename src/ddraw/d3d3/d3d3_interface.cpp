@@ -234,7 +234,7 @@ namespace dxvk {
       CopyToStringArrayAndPad(deviceNameHAL, "D3VK HAL");
     } else {
       CopyToStringArrayAndPad(deviceDescHAL, "Direct3D HAL");
-      CopyToStringArrayAndPad(deviceDescHAL, "Direct3D HAL");
+      CopyToStringArrayAndPad(deviceNameHAL, "Direct3D HAL");
     }
     memset(&descDeviceHAL_HAL, 0, sizeof(D3DDEVICEDESC));
     memset(&descDeviceHAL_HEL, 0, sizeof(D3DDEVICEDESC));
