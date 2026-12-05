@@ -15,7 +15,7 @@ namespace dxvk {
 extern "C" {
   using namespace dxvk;
   
-  DLLEXPORT HRESULT __stdcall D3D11CoreCreateDevice(
+  HRESULT D3D11InternalCreateDevice(
           IDXGIFactory*       pFactory,
           IDXGIAdapter*       pAdapter,
           UINT                Flags,
@@ -34,7 +34,7 @@ extern "C" {
       dxvkAdapter  = dxgiVkAdapter->GetDXVKAdapter();
       dxvkInstance = dxgiVkAdapter->GetDXVKInstance();
     } else {
-      Logger::warn("D3D11CoreCreateDevice: Adapter is not a DXVK adapter");
+      Logger::warn("D3D11InternalCreateDevice: Adapter is not a DXVK adapter");
       DXGI_ADAPTER_DESC desc;
       pAdapter->GetDesc(&desc);
 
@@ -69,14 +69,14 @@ extern "C" {
     UINT flId;
 
     for (flId = 0 ; flId < FeatureLevels; flId++) {
-      Logger::info(str::format("D3D11CoreCreateDevice: Probing ", pFeatureLevels[flId]));
+      Logger::info(str::format("D3D11InternalCreateDevice: Probing ", pFeatureLevels[flId]));
       
       if (D3D11Device::CheckFeatureLevelSupport(dxvkInstance, dxvkAdapter, pFeatureLevels[flId]))
         break;
     }
     
     if (flId == FeatureLevels) {
-      Logger::err("D3D11CoreCreateDevice: Requested feature level not supported");
+      Logger::err("D3D11InternalCreateDevice: Requested feature level not supported");
       return E_INVALIDARG;
     }
     
@@ -84,7 +84,7 @@ extern "C" {
     const D3D_FEATURE_LEVEL fl = pFeatureLevels[flId];
     
     try {
-      Logger::info(str::format("D3D11CoreCreateDevice: Using feature level ", fl));
+      Logger::info(str::format("D3D11InternalCreateDevice: Using feature level ", fl));
       Com<D3D11DXGIDevice> device = new D3D11DXGIDevice(
         pAdapter, dxvkInstance, dxvkAdapter, fl, Flags);
       
@@ -92,7 +92,7 @@ extern "C" {
         __uuidof(ID3D11Device),
         reinterpret_cast<void**>(ppDevice));
     } catch (const DxvkError& e) {
-      Logger::err("D3D11CoreCreateDevice: Failed to create D3D11 device");
+      Logger::err("D3D11InternalCreateDevice: Failed to create D3D11 device");
       return E_FAIL;
     }
   }
@@ -131,7 +131,13 @@ extern "C" {
       // We'll treat everything as hardware, even if the
       // Vulkan device is actually a software device.
       if (DriverType != D3D_DRIVER_TYPE_HARDWARE)
-        Logger::warn("D3D11CreateDevice: Unsupported driver type");
+      {
+        Logger::warn(str::format("D3D11CreateDevice: Unsupported driver type ", DriverType, ", Flags ", Flags));
+        if (DriverType == D3D_DRIVER_TYPE_UNKNOWN || DriverType == D3D_DRIVER_TYPE_SOFTWARE)
+          return E_INVALIDARG;
+        if (Flags & D3D11_CREATE_DEVICE_VIDEO_SUPPORT)
+          return DXGI_ERROR_UNSUPPORTED;
+      }
       
       // We'll use the first adapter returned by a DXGI factory
       hr = CreateDXGIFactory1(__uuidof(IDXGIFactory), reinterpret_cast<void**>(&dxgiFactory));
@@ -164,7 +170,7 @@ extern "C" {
     }
     
     // Create the actual device
-    hr = D3D11CoreCreateDevice(
+    hr = D3D11InternalCreateDevice(
       dxgiFactory.ptr(), dxgiAdapter.ptr(),
       Flags, pFeatureLevels, FeatureLevels,
       &device);
@@ -202,6 +208,25 @@ extern "C" {
     return S_OK;
   }
   
+
+  DLLEXPORT HRESULT __stdcall D3D11CoreCreateDevice(
+            IDXGIFactory*       pFactory,
+            IDXGIAdapter*       pAdapter,
+            D3D_DRIVER_TYPE     DriverType,
+            HMODULE             Software,
+            UINT                Flags,
+      const D3D_FEATURE_LEVEL*  pFeatureLevels,
+            UINT                FeatureLevels,
+            UINT                SDKVersion,
+            ID3D11Device**      ppDevice,
+            D3D_FEATURE_LEVEL*  pFeatureLevel) {
+    return D3D11InternalCreateDeviceAndSwapChain(
+      pAdapter, DriverType, Software, Flags,
+      pFeatureLevels, FeatureLevels, SDKVersion,
+      nullptr, nullptr,
+      ppDevice, pFeatureLevel, nullptr);
+  }
+
 
   DLLEXPORT HRESULT __stdcall D3D11CreateDevice(
           IDXGIAdapter*         pAdapter,
