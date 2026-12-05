@@ -100,8 +100,12 @@ namespace dxvk {
     return initialTextureMemory > 0 ? static_cast<uint32_t>(initialTextureMemory) : 0;
   }
 
-  HRESULT DxvkLegacyD3DDeviceBridge::ResetSwapChain(D3DPRESENT_PARAMETERS* Params) {
-    return m_device->ResetSwapChain(Params, nullptr);
+  void DxvkLegacyD3DDeviceBridge::UpdatePresentInterval(uint32_t presentInterval) {
+    m_device->UpdatePresentInterval(presentInterval);
+  }
+
+  void DxvkLegacyD3DDeviceBridge::UpdateFullScreenWindowSize() {
+    m_device->UpdateFullScreenWindowSize();
   }
 
   HRESULT DxvkLegacyD3DDeviceBridge::SetColorKeyState(DWORD stage, bool colorKeyState) {
@@ -148,6 +152,15 @@ namespace dxvk {
     } else {
       Logger::err("DxvkLegacyD3DInterfaceBridge::SetD3DCompatibility: Invalid compatibility level: D3D9Ex");
     }
+  }
+
+  bool DxvkLegacyD3DInterfaceBridge::IsD3DCompatible(D3DCompatibility d3dCompatibility) const {
+    // The D3D9Ex compatibility flag is internal only, and can't be used by the bridge
+    if (likely(d3dCompatibility != D3DCompatibility::D3D9Ex))
+      return m_interface->IsD3DCompatibile(d3dCompatibility);
+
+    Logger::err("DxvkLegacyD3DInterfaceBridge::IsD3DCompatible: Invalid compatibility level: D3D9Ex");
+    return false;
   }
 
   const Config* DxvkLegacyD3DInterfaceBridge::GetConfig() const {

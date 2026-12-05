@@ -3,9 +3,10 @@
 #include "ddraw_include.h"
 #include "ddraw_wrapped_object.h"
 
-#include "ddraw_common_interface.h"
-
 namespace dxvk {
+
+  class DDrawCommonInterface;
+  class DDrawCommonSurface;
 
   class DDrawClipper final : public DDrawWrappedObject<IUnknown, IDirectDrawClipper> {
 
@@ -32,9 +33,15 @@ namespace dxvk {
 
     HRESULT STDMETHODCALLTYPE GetHWnd(HWND *lphWnd);
 
+    void SetCommonSurface(DDrawCommonSurface* commonSurf) {
+      m_commonSurf = commonSurf;
+    }
+
   private:
 
     bool                  m_isInitialized = false;
+
+    DDrawCommonSurface*   m_commonSurf    = nullptr;
 
     DDrawCommonInterface* m_commonIntf    = nullptr;
 

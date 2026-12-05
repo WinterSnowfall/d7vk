@@ -4,8 +4,6 @@
 #include "ddraw_options.h"
 #include "ddraw_caps.h"
 
-#include "d3d_common_viewport.h"
-
 #include <algorithm>
 #include <utility>
 #include <vector>
@@ -14,8 +12,6 @@ namespace dxvk {
 
   struct ProcessVerticesData {
     bool doLighting;
-    bool doClipping;
-    bool doExtents;
     bool doNotCopyData;
     bool isLegacy;
     uint32_t vertexCount;
@@ -26,7 +22,6 @@ namespace dxvk {
     uint8_t* inData;
     uint8_t* outData;
     const D3DMATRIX* correction;
-    D3DSTATUS* dsStatus;
     std::vector<d3d9::D3DLIGHT9>* lights;
   };
 
@@ -711,6 +706,8 @@ namespace dxvk {
   inline void ProcessVerticesInput(
         bool doNotCopyData, DWORD dwFVF, uint8_t *ptr, PositionArray& position, D3DVECTOR** normals,
         TexCoordArray& texCoords, D3DCOLOR** diffuse, D3DCOLOR** specular) {
+    static_assert(D3DFVF_POSITION_MASK == 0x00E);
+
     if (uint8_t type = (dwFVF & D3DFVF_POSITION_MASK)) {
       switch (type) {
         case D3DFVF_XYZ:
@@ -793,6 +790,8 @@ namespace dxvk {
   inline void ProcessVerticesOutput(
         DWORD dwFVF, uint8_t* ptr, const PositionArray& position, const D3DVECTOR* normals,
         TexCoordArray* texCoords, const D3DCOLOR* diffuse, const D3DCOLOR* specular) {
+    static_assert(D3DFVF_POSITION_MASK == 0x00E);
+
     if (uint8_t type = (dwFVF & D3DFVF_POSITION_MASK)) {
       switch (type) {
         case D3DFVF_XYZ:
@@ -883,49 +882,21 @@ namespace dxvk {
     }
 
     d3d9::D3DVIEWPORT9 viewport9;
-    D3DMATRIX world9, view9, projection9;
-
     HRESULT hr = d3d9Device->GetViewport(&viewport9);
     if (unlikely(FAILED(hr))) {
       Logger::err("ProcessVerticesSW: Failed to get D3D9 viewport");
       return;
     }
-    hr = d3d9Device->GetTransform(ConvertTransformState(D3DTRANSFORMSTATE_WORLD), &world9);
-    if (unlikely(FAILED(hr))) {
-      Logger::err("ProcessVerticesSW: Failed to get D3D9 world transform");
-      return;
-    }
-    hr = d3d9Device->GetTransform(ConvertTransformState(D3DTRANSFORMSTATE_VIEW), &view9);
-    if (unlikely(FAILED(hr))) {
-      Logger::err("ProcessVerticesSW: Failed to get D3D9 view transform");
-      return;
-    }
-    hr = d3d9Device->GetTransform(ConvertTransformState(D3DTRANSFORMSTATE_PROJECTION), &projection9);
-    if (unlikely(FAILED(hr))) {
-      Logger::err("ProcessVerticesSW: Failed to get D3D9 projection transform");
-      return;
-    }
+
+    D3DMATRIX world9, view9, projection9;
+    d3d9Device->GetTransform(ConvertTransformState(D3DTRANSFORMSTATE_WORLD), &world9);
+    d3d9Device->GetTransform(ConvertTransformState(D3DTRANSFORMSTATE_VIEW), &view9);
+    d3d9Device->GetTransform(ConvertTransformState(D3DTRANSFORMSTATE_PROJECTION), &projection9);
 
     // Precalculate a few static viewport factors, to save on per-vertex cycles
     const float viewport9HalfWidth  = static_cast<float>(viewport9.Width)  * 0.5f;
     const float viewport9HalfHeight = static_cast<float>(viewport9.Height) * 0.5f;
     const float viewport9ZDelta     = viewport9.MaxZ - viewport9.MinZ;
-    const DWORD viewport9Right      = viewport9.X + viewport9.Width;
-    const DWORD viewport9Bottom     = viewport9.Y + viewport9.Height;
-
-    if (pvData->doClipping) {
-      if (pvData->dsStatus != nullptr && (pvData->dsStatus->dwFlags & D3DSETSTATUS_STATUS)) {
-        pvData->dsStatus->dwFlags = 0;
-        pvData->dsStatus->dwStatus = 0;
-        if (pvData->doExtents) {
-          pvData->dsStatus->dwFlags |= D3DSETSTATUS_EXTENTS;
-          pvData->dsStatus->drExtent.x1 = viewport9.X;
-          pvData->dsStatus->drExtent.y1 = viewport9.Y;
-          pvData->dsStatus->drExtent.x2 = viewport9Right;
-          pvData->dsStatus->drExtent.y2 = viewport9Bottom;
-        }
-      }
-    }
 
     const bool needsCorrection = pvData->isLegacy && pvData->correction != nullptr;
     const D3DMATRIX wv         = D3DMatrixMultiply4x4(world9, view9);
@@ -970,39 +941,39 @@ namespace dxvk {
     std::vector<PVLIGHT> lights;
     if (useLighting && (pvData->outFVF & (D3DFVF_DIFFUSE | D3DFVF_SPECULAR))) {
       for (const d3d9::D3DLIGHT9& light : *pvData->lights) {
-        PVLIGHT* l = new PVLIGHT;
+        PVLIGHT& l = lights.emplace_back();
+        l.Type     = D3DLIGHTTYPE(light.Type);
+        l.Ambient  = light.Ambient;
+        l.Diffuse  = light.Diffuse;
+        l.Specular = light.Specular;
 
-        l->Type     = D3DLIGHTTYPE(light.Type);
-        l->Ambient  = light.Ambient;
-        l->Diffuse  = light.Diffuse;
-        l->Specular = light.Specular;
-
-        switch (l->Type) {
+        switch (l.Type) {
             case D3DLIGHT_DIRECTIONAL:
-              l->LightDirection = D3DVec3Normalize(D3DVec4to3Transform(view9, {-light.Direction.x, -light.Direction.y, -light.Direction.z, 0.0f}));
+              l.LightDirection = D3DVec3Normalize(D3DVec4to3Transform(view9, {-light.Direction.x, -light.Direction.y, -light.Direction.z, 0.0f}));
               break;
             case D3DLIGHT_POINT:
-              l->LightPosition = D3DVec4to3Transform(view9, {light.Position.x, light.Position.y, light.Position.z, 1.0f});
-              l->Attenuation0 = light.Attenuation0;
-              l->Attenuation1 = light.Attenuation1;
-              l->Attenuation2 = light.Attenuation2;
-              l->Range = light.Range;
+              l.LightPosition = D3DVec4to3Transform(view9, {light.Position.x, light.Position.y, light.Position.z, 1.0f});
+              l.Attenuation0 = light.Attenuation0;
+              l.Attenuation1 = light.Attenuation1;
+              l.Attenuation2 = light.Attenuation2;
+              l.Range = light.Range;
               break;
             case D3DLIGHT_SPOT:
-              l->LightDirection = D3DVec3Normalize(D3DVec4to3Transform(view9, {light.Direction.x, light.Direction.y, light.Direction.z, 0.0f}));
-              l->LightPosition = D3DVec4to3Transform(view9, {light.Position.x, light.Position.y, light.Position.z, 1.0f});
-              l->cosHalfPhi = cosf(light.Phi / 2.0f);
-              l->cosHalfTheta = cosf(light.Theta / 2.0f);
-              l->Attenuation0 = light.Attenuation0;
-              l->Attenuation1 = light.Attenuation1;
-              l->Attenuation2 = light.Attenuation2;
-              l->Range = light.Range;
-              l->Falloff = light.Falloff;
+              l.LightDirection = D3DVec3Normalize(D3DVec4to3Transform(view9, {light.Direction.x, light.Direction.y, light.Direction.z, 0.0f}));
+              l.LightPosition = D3DVec4to3Transform(view9, {light.Position.x, light.Position.y, light.Position.z, 1.0f});
+              l.cosHalfPhi = cosf(light.Phi / 2.0f);
+              l.cosHalfTheta = cosf(light.Theta / 2.0f);
+              l.Attenuation0 = light.Attenuation0;
+              l.Attenuation1 = light.Attenuation1;
+              l.Attenuation2 = light.Attenuation2;
+              l.Range = light.Range;
+              l.Falloff = light.Falloff;
               break;
+            // D3D9 doesn't support any other light types, so this won't be hit
             default:
+              lights.pop_back();
               continue;
         }
-        lights.push_back(*l);
       }
     }
 

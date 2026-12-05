@@ -1,5 +1,8 @@
 #include "ddraw_clipper.h"
 
+#include "ddraw_common_interface.h"
+#include "ddraw_common_surface.h"
+
 namespace dxvk {
 
   DDrawClipper::DDrawClipper(
@@ -11,6 +14,8 @@ namespace dxvk {
   }
 
   DDrawClipper::~DDrawClipper() {
+    if (m_commonSurf != nullptr)
+      m_commonSurf->SetClipper(nullptr);
   }
 
   HRESULT STDMETHODCALLTYPE DDrawClipper::Initialize(LPDIRECTDRAW lpDD, DWORD dwFlags) {
@@ -28,8 +33,8 @@ namespace dxvk {
 
     InitReturnPtr(ppvObject);
 
-    if (likely(riid == __uuidof(IUnknown) ||
-               riid == __uuidof(IDirectDrawClipper))) {
+    if (likely(riid == __uuidof(IUnknown)
+            || riid == __uuidof(IDirectDrawClipper))) {
       *ppvObject = ref(this);
       return S_OK;
     }
@@ -58,8 +63,8 @@ namespace dxvk {
 
     // The Eschalon: Book I launcher creates a device before attaching the clipper to
     // the primary surface, but right after it sets a HWND on the newly created clipper
-    if (unlikely(m_commonIntf != nullptr && m_commonIntf->GetHWND() == nullptr)) {
-      // Only set the cached hWnd if it's absent
+    if (unlikely(hWnd != nullptr && m_commonIntf != nullptr && m_commonIntf->GetHWND() == nullptr)) {
+      // Only set the cached HWND if it's absent
       m_commonIntf->SetHWND(hWnd);
     }
 
@@ -71,4 +76,3 @@ namespace dxvk {
   }
 
 }
-

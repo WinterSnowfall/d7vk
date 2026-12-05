@@ -22,17 +22,6 @@ namespace dxvk {
         Com<IDirectDraw4>&& proxyIntf)
     : DDrawWrappedObject<IUnknown, IDirectDraw4>(nullptr, std::move(proxyIntf))
     , m_commonIntf ( commonIntf ) {
-    // We need a temporary D3D9 interface at this point to retrieve the adapter identifier
-    Com<d3d9::IDirect3D9> d3d9Intf = d3d9::Direct3DCreate9(D3D_SDK_VERSION);
-
-    d3d9::D3DADAPTER_IDENTIFIER9 adapterIdentifier9;
-    HRESULT hr = d3d9Intf->GetAdapterIdentifier(0, 0, &adapterIdentifier9);
-    if (unlikely(FAILED(hr))) {
-      throw DxvkError("DDraw4Interface: ERROR! Failed to get D3D9 adapter identifier!");
-    }
-
-    m_commonIntf->SetAdapterIdentifier(adapterIdentifier9);
-
     // Note: IDirectDraw4 can never be the origin interface
 
     m_commonIntf->SetDD4Interface(this);
@@ -48,24 +37,8 @@ namespace dxvk {
 
     InitReturnPtr(ppvObject);
 
-    // Standard way of retrieving a D3D6 interface
-    if (riid == __uuidof(IDirect3D3)) {
-      // Initialize the IDirect3D3 interlocked object
-      if (unlikely(m_d3d6Intf == nullptr)) {
-        Com<IDirect3D3> ppvProxyObject;
-        HRESULT hr = m_proxy->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
-        if (unlikely(FAILED(hr)))
-          return hr;
-
-        m_d3d6Intf = new D3D6Interface(nullptr, m_commonIntf.ptr(), std::move(ppvProxyObject), this);
-      }
-
-      *ppvObject = m_d3d6Intf.ref();
-
-      return S_OK;
-    }
-    // Some games query for legacy ddraw interfaces
-    if (unlikely(riid == __uuidof(IDirectDraw))) {
+    // Standard way of getting a DDraw interface
+    if (riid == __uuidof(IDirectDraw)) {
       if (m_commonIntf->GetDDInterface() != nullptr)
         return m_commonIntf->GetDDInterface()->QueryInterface(riid, ppvObject);
 
@@ -74,11 +47,19 @@ namespace dxvk {
       if (unlikely(FAILED(hr)))
         return hr;
 
-      *ppvObject = ref(new DDrawInterface(m_commonIntf.ptr(), std::move(ppvProxyObject)));
+      Com<DDrawInterface> ddrawIntf;
+      try {
+        ddrawIntf = new DDrawInterface(m_commonIntf.ptr(), std::move(ppvProxyObject));
+      } catch (const DxvkError& e) {
+        Logger::err(e.message());
+        return DDERR_GENERIC;
+      }
+
+      *ppvObject = ddrawIntf.ref();
 
       return S_OK;
     }
-    // Some games query for legacy ddraw interfaces
+    // Standard way of getting a DDraw2 interface
     if (unlikely(riid == __uuidof(IDirectDraw2))) {
       if (m_commonIntf->GetDD2Interface() != nullptr)
         return m_commonIntf->GetDD2Interface()->QueryInterface(riid, ppvObject);
@@ -88,7 +69,15 @@ namespace dxvk {
       if (unlikely(FAILED(hr)))
         return hr;
 
-      *ppvObject = ref(new DDraw2Interface(m_commonIntf.ptr(), std::move(ppvProxyObject)));
+      Com<DDraw2Interface> ddraw2Intf;
+      try {
+        ddraw2Intf = new DDraw2Interface(m_commonIntf.ptr(), std::move(ppvProxyObject));
+      } catch (const DxvkError& e) {
+        Logger::err(e.message());
+        return DDERR_GENERIC;
+      }
+
+      *ppvObject = ddraw2Intf.ref();
 
       return S_OK;
     }
@@ -102,7 +91,15 @@ namespace dxvk {
       if (unlikely(FAILED(hr)))
         return hr;
 
-      *ppvObject = ref(new DDraw7Interface(m_commonIntf.ptr(), std::move(ppvProxyObject)));
+      Com<DDraw7Interface> ddraw7Intf;
+      try {
+        ddraw7Intf = new DDraw7Interface(m_commonIntf.ptr(), std::move(ppvProxyObject));
+      } catch (const DxvkError& e) {
+        Logger::err(e.message());
+        return DDERR_GENERIC;
+      }
+
+      *ppvObject = ddraw7Intf.ref();
 
       return S_OK;
     }
@@ -111,7 +108,14 @@ namespace dxvk {
       if (m_commonIntf->GetDDInterface() != nullptr)
         return m_commonIntf->GetDDInterface()->QueryInterface(riid, ppvObject);
 
-      Com<D3D3Interface> d3d3Intf = new D3D3Interface(nullptr, m_commonIntf.ptr(), this);
+      Com<D3D3Interface> d3d3Intf;
+      try {
+        d3d3Intf = new D3D3Interface(nullptr, m_commonIntf.ptr(), this);
+      } catch (const DxvkError& e) {
+        Logger::err(e.message());
+        return DDERR_GENERIC;
+      }
+
       m_commonIntf->SetD3D3Interface(d3d3Intf.ptr());
       *ppvObject = d3d3Intf.ref();
 
@@ -122,8 +126,31 @@ namespace dxvk {
       if (m_commonIntf->GetDDInterface() != nullptr)
         return m_commonIntf->GetDDInterface()->QueryInterface(riid, ppvObject);
 
-      Com<D3D5Interface> d3d5Intf = new D3D5Interface(nullptr, m_commonIntf.ptr(), this);
+      Com<D3D5Interface> d3d5Intf;
+      try {
+        d3d5Intf = new D3D5Interface(nullptr, m_commonIntf.ptr(), this);
+      } catch (const DxvkError& e) {
+        Logger::err(e.message());
+        return DDERR_GENERIC;
+      }
+
       *ppvObject = d3d5Intf.ref();
+
+      return S_OK;
+    }
+    // Standard way of retrieving a D3D6 interface
+    if (riid == __uuidof(IDirect3D3)) {
+      // Initialize the IDirect3D3 interlocked object
+      if (unlikely(m_d3d6Intf == nullptr)) {
+        try {
+          m_d3d6Intf = new D3D6Interface(nullptr, m_commonIntf.ptr(), this);
+        } catch (const DxvkError& e) {
+          Logger::err(e.message());
+          return DDERR_GENERIC;
+        }
+      }
+
+      *ppvObject = m_d3d6Intf.ref();
 
       return S_OK;
     }
@@ -136,8 +163,8 @@ namespace dxvk {
       return m_proxy->QueryInterface(riid, ppvObject);
     }
 
-    if (likely(riid == __uuidof(IUnknown) ||
-               riid == __uuidof(IDirectDraw4))) {
+    if (likely(riid == __uuidof(IUnknown)
+            || riid == __uuidof(IDirectDraw4))) {
       *ppvObject = ref(this);
       return S_OK;
     }
@@ -194,7 +221,17 @@ namespace dxvk {
 
     InitReturnPtr(lplpDDSurface);
 
+    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+
     if (likely(lpDDSurfaceDesc->dwFlags & DDSD_CAPS)) {
+      // Disabling support for overlays fixes issues with intro
+      // video playback in games such as NFS: Porsche Unleashed
+      if (unlikely((lpDDSurfaceDesc->ddsCaps.dwCaps & DDSCAPS_OVERLAY)
+                 && !d3dOptions->supportOverlays)) {
+        Logger::info("DDraw4Interface::CreateSurface: Overlay support is disabled, skipping");
+        return DDERR_UNSUPPORTED;
+      }
+
       // Because we are removing the DDSCAPS_WRITEONLY flag below, we need
       // to first validate the combinations that would otherwise cause issues
       HRESULT hr = ValidateSurfaceFlags(lpDDSurfaceDesc);
@@ -236,7 +273,7 @@ namespace dxvk {
       }
 
       if (unlikely(lpDDSurfaceDesc->ddsCaps.dwCaps & DDSCAPS_ZBUFFER)) {
-        if (unlikely(m_commonIntf->GetOptions()->useD16forD24X8
+        if (unlikely(d3dOptions->useD16forD24X8
                   && lpDDSurfaceDesc->ddpfPixelFormat.dwZBitMask == 0xFFFFFF
                   && lpDDSurfaceDesc->ddpfPixelFormat.dwStencilBitMask == 0x0)) {
           // Games such as Need for Speed: Porsche are broken with 32-bit color
@@ -247,7 +284,7 @@ namespace dxvk {
           lpDDSurfaceDesc->ddpfPixelFormat.dwZBufferBitDepth = 16;
           lpDDSurfaceDesc->ddpfPixelFormat.dwZBitMask = 0xFFFF;
         } else if (unlikely(lpDDSurfaceDesc->ddpfPixelFormat.dwZBitMask == 0xFFFFFFFF)) {
-          if (m_commonIntf->GetOptions()->useD24X8forD32) {
+          if (d3dOptions->useD24X8forD32) {
             // In case of up-front unsupported and unadvertised D32 depth stencil use,
             // replace it with D24X8, as some games, such as Sacrifice, rely on it
             // to properly enable 32-bit display modes (and revert to 16-bit otherwise)
@@ -266,39 +303,12 @@ namespace dxvk {
     if (unlikely(FAILED(hr)))
       return hr;
 
-    try{
+    try {
       Com<DDraw4Surface> surface4 = new DDraw4Surface(nullptr, std::move(ddrawSurface4Proxied), this, nullptr, true);
 
-      if (unlikely(lpDDSurfaceDesc->ddsCaps.dwCaps & DDSCAPS_PRIMARYSURFACE)) {
-        m_commonIntf->SetPrimarySurface(surface4->GetCommonSurface());
-
-        // Shadow surface creation for the primary surface
-        // (it needs to be based on the same incoming desc)
-        if (m_commonIntf->GetOptions()->forceLegacyPresent &&
-           !surface4->GetCommonSurface()->SkipD3D9Operations()) {
-          DDSURFACEDESC2 shadowDesc = *lpDDSurfaceDesc;
-          const DDSURFACEDESC2* primaryDesc = surface4->GetCommonSurface()->GetDesc2();
-
-          shadowDesc.ddsCaps.dwCaps &= ~DDSCAPS_PRIMARYSURFACE & ~DDSCAPS_COMPLEX & ~DDSCAPS_FLIP;
-          shadowDesc.ddsCaps.dwCaps |= DDSCAPS_OFFSCREENPLAIN;
-          shadowDesc.dwFlags &= ~DDSD_BACKBUFFERCOUNT;
-          // Dimensions aren't specified in the incoming desc,
-          // but are explicitly needed for non-primary surfaces
-          shadowDesc.dwFlags |= DDSD_WIDTH | DDSD_HEIGHT;
-          shadowDesc.dwWidth  = primaryDesc->dwWidth;
-          shadowDesc.dwHeight = primaryDesc->dwHeight;
-
-          Com<IDirectDrawSurface4> ddraw4SurfaceShadow;
-          hr = m_proxy->CreateSurface(&shadowDesc, &ddraw4SurfaceShadow, pUnkOuter);
-          if (unlikely(FAILED(hr))) {
-            Logger::warn("DDraw4Interface::CreateSurface: Failed to create shadow surface");
-          } else {
-            Com<DDraw4Surface> shadowSurf = new DDraw4Surface(nullptr, std::move(ddraw4SurfaceShadow),
-                                                              this, nullptr, false);
-            surface4->SetShadowSurface(std::move(shadowSurf));
-          }
-        }
-      }
+      DDrawCommonSurface* commonSurf = surface4->GetCommonSurface();
+      if (unlikely(commonSurf->IsPrimarySurface()))
+        m_commonIntf->SetPrimarySurface(commonSurf);
 
       *lplpDDSurface = surface4.ref();
     } catch (const DxvkError& e) {
@@ -341,29 +351,36 @@ namespace dxvk {
     if (unlikely(lpEnumModesCallback == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    std::vector<DDSURFACEDESC2> displayModes;
-    HRESULT hr = m_proxy->EnumDisplayModes(dwFlags, lpDDSurfaceDesc, reinterpret_cast<void*>(&displayModes), EnumDisplayModesCallback2);
-    if (unlikely(FAILED(hr)))
-      return hr;
+    if (unlikely(dwFlags & DDEDM_STANDARDVGAMODES)) {
+      static bool s_standardVGAModesWarningShown;
 
-    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+      if (!std::exchange(s_standardVGAModesWarningShown, true))
+        Logger::warn("DDraw4Interface::EnumDisplayModes: Unhandled flag DDEDM_STANDARDVGAMODES");
+    }
 
-    hr = DDENUMRET_OK;
+    const bool filterDisplayModes = lpDDSurfaceDesc != nullptr;
 
-    auto displayModeIt = displayModes.begin();
-    while (displayModeIt != displayModes.end() && hr == DDENUMRET_OK) {
-      DDSURFACEDESC2 dmDesc = *displayModeIt;
+    HRESULT hr = DDENUMRET_OK;
 
-      if (unlikely(d3dOptions->mask8BitModes && dmDesc.ddpfPixelFormat.dwRGBBitCount == 8)) {
-        static bool s_maskModeWarningShown;
+    for (auto& displayMode : m_commonIntf->GetDisplayModes(dwFlags & DDEDM_REFRESHRATES)) {
+      if (hr != DDENUMRET_OK)
+        break;
 
-        if (!std::exchange(s_maskModeWarningShown, true))
-          Logger::warn("DDraw4Interface::EnumDisplayModes: Masking 8-bit display modes");
-      } else {
-        hr = lpEnumModesCallback(&dmDesc, lpContext);
+      // Filter the available modes if we are required to do so
+      if (unlikely(filterDisplayModes)) {
+        if ((lpDDSurfaceDesc->dwFlags & DDSD_WIDTH) && lpDDSurfaceDesc->dwWidth != displayMode.dwWidth)
+          continue;
+        if ((lpDDSurfaceDesc->dwFlags & DDSD_HEIGHT) && lpDDSurfaceDesc->dwHeight != displayMode.dwHeight)
+          continue;
+        if ((lpDDSurfaceDesc->dwFlags & DDSD_PIXELFORMAT) && lpDDSurfaceDesc->ddpfPixelFormat.dwRGBBitCount !=
+                                                             displayMode.ddpfPixelFormat.dwRGBBitCount)
+          continue;
+        if ((lpDDSurfaceDesc->dwFlags & DDSD_REFRESHRATE) && lpDDSurfaceDesc->dwRefreshRate != displayMode.dwRefreshRate)
+          continue;
       }
 
-      ++displayModeIt;
+      DDSURFACEDESC2 returnDisplayMode = displayMode;
+      hr = lpEnumModesCallback(&returnDisplayMode, lpContext);
     }
 
     return DD_OK;
@@ -380,20 +397,24 @@ namespace dxvk {
 
     hr = DDENUMRET_OK;
 
-    auto surfaceIt = attachedSurfaces.begin();
-    while (surfaceIt != attachedSurfaces.end() && hr == DDENUMRET_OK) {
-      Com<IDirectDrawSurface4> surface4 = surfaceIt->surface4;
+    for (auto& attachedSurface : attachedSurfaces) {
+      if (likely(hr == DDENUMRET_OK)) {
+        Com<IDirectDrawSurface4> surface4 = attachedSurface.surface4;
+        Com<DDraw4Surface> ddraw4Surface;
+        try {
+          ddraw4Surface = new DDraw4Surface(nullptr, std::move(surface4), this, nullptr, false);
 
-      Com<DDraw4Surface> ddraw4Surface;
-      try {
-        ddraw4Surface = new DDraw4Surface(nullptr, std::move(surface4), this, nullptr, false);
-      } catch (const DxvkError& e) {
-        Logger::err(e.message());
-        return DDERR_GENERIC;
+          hr = lpEnumSurfacesCallback(ddraw4Surface.ref(), &attachedSurface.desc, lpContext);
+        } catch (const DxvkError& e) {
+          Logger::warn("DDraw4Interface::EnumSurfaces: Failed to create wrapped surface");
+          Logger::warn(e.message());
+        }
       }
-      hr = lpEnumSurfacesCallback(ddraw4Surface.ref(), &surfaceIt->desc2, lpContext);
 
-      ++surfaceIt;
+      if (likely(attachedSurface.surface4 != nullptr)) {
+        // Release the refcount which was added during callback proxied callback enumeration
+        attachedSurface.surface4->Release();
+      }
     }
 
     return DD_OK;
@@ -434,27 +455,27 @@ namespace dxvk {
 
     const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
     // Properly fill in the dwVidMemTotal / dwVidMemFree fields
-    DWORD total9 = 0;
-    DWORD free9  = 0;
+    DWORD total9 = 0u;
+    DWORD free9  = 0u;
 
-    D3DCommonDevice* commonDevice = m_commonIntf->GetCommonD3DDevice();
-    if (likely(commonDevice != nullptr)) {
-      d3d9::IDirect3DDevice9* d3d9Device = commonDevice->GetD3D9Device();
+    D3DCommonDevice* commonD3DDevice = m_commonIntf->GetCommonD3DDevice();
+    if (likely(commonD3DDevice != nullptr)) {
+      d3d9::IDirect3DDevice9* d3d9Device = commonD3DDevice->GetD3D9Device();
 
-      total9 = static_cast<DWORD>(commonDevice->GetTotalTextureMemory());
+      total9 = static_cast<DWORD>(commonD3DDevice->GetTotalTextureMemory());
       free9  = static_cast<DWORD>(d3d9Device->GetAvailableTextureMem());
 
       if (likely(total9 >= MaxMemory)) {
         const DWORD delta = total9 - MaxMemory;
         total9 = MaxMemory - ReservedMemory;
-        free9 = free9 > delta + ReservedMemory ? free9 - (delta + ReservedMemory) : 0;
+        free9 = free9 > delta + ReservedMemory ? free9 - (delta + ReservedMemory) : 0u;
       }
 
       //Logger::debug(str::format("DDraw4Interface::GetCaps: Total: ", total9));
       //Logger::debug(str::format("DDraw4Interface::GetCaps: Free : ", free9));
     } else {
-      const DWORD total6 = lpDDDriverCaps != nullptr ? lpDDDriverCaps->dwVidMemTotal : 0;
-      const DWORD free6  = lpDDDriverCaps != nullptr ? lpDDDriverCaps->dwVidMemFree  : 0;
+      const DWORD total6 = lpDDDriverCaps != nullptr ? lpDDDriverCaps->dwVidMemTotal : 0u;
+      const DWORD free6  = lpDDDriverCaps != nullptr ? lpDDDriverCaps->dwVidMemFree  : 0u;
 
       //Logger::debug(str::format("DDraw4Interface::GetCaps: DDraw Total: ", total6));
       //Logger::debug(str::format("DDraw4Interface::GetCaps: DDraw Free : ", free6));
@@ -465,7 +486,7 @@ namespace dxvk {
       } else {
         const DWORD delta = total6 - MaxMemory;
         total9 = MaxMemory - ReservedMemory;
-        free9 = free6 > delta + ReservedMemory ? free6 - (delta + ReservedMemory) : 0;
+        free9 = free6 > delta + ReservedMemory ? free6 - (delta + ReservedMemory) : 0u;
       }
 
       //Logger::debug(str::format("DDraw4Interface::GetCaps: Total: ", total9));
@@ -477,7 +498,7 @@ namespace dxvk {
       lpDDDriverCaps->dwCaps2 |= DDCAPS2_FLIPINTERVAL | DDCAPS2_FLIPNOVSYNC;
       lpDDDriverCaps->dwZBufferBitDepths = d3dOptions->supportD16 ? DDBD_16 | DDBD_24 : DDBD_24;
       lpDDDriverCaps->dwVidMemTotal = total9;
-      lpDDDriverCaps->dwVidMemFree  = free9;
+      lpDDDriverCaps->dwVidMemFree  = d3dOptions->reportFreeTextureMemory ? free9 : 0u;
       lpDDDriverCaps->dwNumFourCCCodes = ddrawCaps::NumberOfFOURCCCodes;
     }
     if (lpDDHELCaps != nullptr) {
@@ -485,7 +506,7 @@ namespace dxvk {
       lpDDHELCaps->dwCaps2 |= DDCAPS2_FLIPINTERVAL | DDCAPS2_FLIPNOVSYNC;
       lpDDHELCaps->dwZBufferBitDepths = d3dOptions->supportD16 ? DDBD_16 | DDBD_24 : DDBD_24;
       lpDDHELCaps->dwVidMemTotal = total9;
-      lpDDHELCaps->dwVidMemFree  = free9;
+      lpDDHELCaps->dwVidMemFree  = d3dOptions->reportFreeTextureMemory ? free9 : 0u;
       lpDDHELCaps->dwNumFourCCCodes = ddrawCaps::NumberOfFOURCCCodes;
     }
 
@@ -496,23 +517,7 @@ namespace dxvk {
     if (unlikely(lpDDSurfaceDesc == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    HRESULT hr = m_proxy->GetDisplayMode(lpDDSurfaceDesc);
-    if (unlikely(FAILED(hr)))
-      return hr;
-
-    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
-
-    if (unlikely(d3dOptions->mask8BitModes
-              && lpDDSurfaceDesc->dwFlags & DDSD_PIXELFORMAT
-              && lpDDSurfaceDesc->ddpfPixelFormat.dwRGBBitCount == 8)) {
-      // Report a fake D3DFMT_R5G6B5 back buffer scenario
-      lpDDSurfaceDesc->ddpfPixelFormat.dwFlags = DDPF_RGB;
-      lpDDSurfaceDesc->ddpfPixelFormat.dwRGBBitCount = 16;
-      lpDDSurfaceDesc->ddpfPixelFormat.dwRGBAlphaBitMask = 0x0000;
-      lpDDSurfaceDesc->ddpfPixelFormat.dwRBitMask = 0xf800;
-      lpDDSurfaceDesc->ddpfPixelFormat.dwGBitMask = 0x07e0;
-      lpDDSurfaceDesc->ddpfPixelFormat.dwBBitMask = 0x001f;
-    }
+    *lpDDSurfaceDesc = m_commonIntf->GetDisplayMode();
 
     return DD_OK;
   }
@@ -537,17 +542,20 @@ namespace dxvk {
 
     InitReturnPtr(lplpGDIDDSurface);
 
-    Com<IDirectDrawSurface4> gdiSurface;
-    HRESULT hr = m_proxy->GetGDISurface(&gdiSurface);
+    Com<IDirectDrawSurface4> gdiSurfaceProxied;
+    HRESULT hr = m_proxy->GetGDISurface(&gdiSurfaceProxied);
     if (unlikely(FAILED(hr)))
       return hr;
 
-    if (unlikely(DDrawCommonInterface::IsWrappedSurface(gdiSurface.ptr()))) {
-      *lplpGDIDDSurface = gdiSurface.ref();
+    if (unlikely(DDrawCommonInterface::IsWrappedSurface(gdiSurfaceProxied.ptr()))) {
+      *lplpGDIDDSurface = gdiSurfaceProxied.ref();
     } else {
       try {
-        *lplpGDIDDSurface = ref(new DDraw4Surface(nullptr, std::move(gdiSurface),
-                                                  this, nullptr, false));
+        Com<DDraw4Surface> gdiSurface = new DDraw4Surface(nullptr, std::move(gdiSurfaceProxied),
+                                                          this, nullptr, false);
+        gdiSurface->GetCommonSurface()->SetIsGDISurface(true);
+
+        *lplpGDIDDSurface = gdiSurface.ref();
       } catch (const DxvkError& e) {
         Logger::err(e.message());
         return DDERR_GENERIC;
@@ -558,7 +566,17 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw4Interface::GetMonitorFrequency(LPDWORD lpdwFrequency) {
-    return m_proxy->GetMonitorFrequency(lpdwFrequency);
+    if (unlikely(lpdwFrequency == nullptr))
+      return DDERR_INVALIDPARAMS;
+
+    d3d9::IDirect3D9* d3d9Intf = m_commonIntf->GetD3D9Interface();
+
+    d3d9::D3DDISPLAYMODE displayMode9;
+    d3d9Intf->GetAdapterDisplayMode(0, &displayMode9);
+
+    *lpdwFrequency = displayMode9.RefreshRate;
+
+    return DD_OK;
   }
 
   HRESULT STDMETHODCALLTYPE DDraw4Interface::GetScanLine(LPDWORD lpdwScanLine) {
@@ -566,7 +584,21 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw4Interface::GetVerticalBlankStatus(LPBOOL lpbIsInVB) {
-    return m_proxy->GetVerticalBlankStatus(lpbIsInVB);
+    if (unlikely(lpbIsInVB == nullptr))
+      return DDERR_INVALIDPARAMS;
+
+    D3DCommonDevice* commonD3DDevice = m_commonIntf->GetCommonD3DDevice();
+
+    if (commonD3DDevice == nullptr)
+      return m_proxy->GetVerticalBlankStatus(lpbIsInVB);
+
+    static bool isInVB = false;
+    // Use an alternating pattern here, since some games will, for whatever
+    // reason, use this call to wait for a VBlank to happen while others
+    // will wait for a VBlank interval to pass before they continue
+    *lpbIsInVB = std::exchange(isInVB, !isInVB);
+
+    return DD_OK;
   }
 
   // Should technically always return DDERR_ALREADYINITIALIZED, unless the
@@ -585,7 +617,13 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw4Interface::RestoreDisplayMode() {
-    return m_proxy->RestoreDisplayMode();
+    HRESULT hr = m_proxy->RestoreDisplayMode();
+    if (unlikely(FAILED(hr)))
+      return hr;
+
+    DDrawCommonInterface::RestoreDisplayModeBitDepth();
+
+    return DD_OK;
   }
 
   HRESULT STDMETHODCALLTYPE DDraw4Interface::SetCooperativeLevel(HWND hWnd, DWORD dwFlags) {
@@ -610,24 +648,35 @@ namespace dxvk {
   HRESULT STDMETHODCALLTYPE DDraw4Interface::SetDisplayMode(DWORD dwWidth, DWORD dwHeight, DWORD dwBPP, DWORD dwRefreshRate, DWORD dwFlags) {
     Logger::debug(str::format("DDraw4Interface::SetDisplayMode: ", dwWidth, "x", dwHeight, ":", dwBPP, "@", dwRefreshRate));
 
-    HRESULT hr = m_proxy->SetDisplayMode(dwWidth, dwHeight, dwBPP, dwRefreshRate, dwFlags);
-    if (unlikely(FAILED(hr)))
-      return hr;
+    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
 
-    DDrawCommonSurface* ps = m_commonIntf->GetPrimarySurface();
-
-    if (likely(ps != nullptr)) {
-      hr = ps->RefreshSurfaceDescripton(true);
+    if (likely(!d3dOptions->ignoreDisplayModes)) {
+      HRESULT hr = m_proxy->SetDisplayMode(dwWidth, dwHeight, dwBPP, dwRefreshRate, dwFlags);
       if (unlikely(FAILED(hr)))
-        Logger::warn("DDraw4Interface::SetDisplayMode: Failed to update primary surface desc");
+        return hr;
+
+      // Track the display mode bit depth, because Vulkan will only
+      // ever see 32-bit, since we are operating in windowed mode
+      DDrawCommonInterface::SetDisplayModeBitDepth(dwBPP);
+
+      if (unlikely(dwBPP == 8u)) {
+        static bool s_8bitDisplayModeWarningShown;
+
+        if (!std::exchange(s_8bitDisplayModeWarningShown, true))
+          Logger::warn("DDraw4Interface::SetDisplayMode: Use of unsupported 8-bit mode");
+      }
+
+      DDrawCommonSurface* ps = m_commonIntf->GetPrimarySurface();
+
+      if (likely(ps != nullptr))
+        ps->RefreshSurfaceDescripton(true);
     }
 
-    if (likely(m_commonIntf->GetOptions()->backBufferResize)) {
+    if (d3dOptions->backBufferResize) {
       const bool exclusiveMode = m_commonIntf->GetCooperativeLevel() & DDSCL_EXCLUSIVE;
 
       // Ignore any mode size dimensions when in windowed present mode
       if (exclusiveMode) {
-        Logger::debug("DDraw4Interface::SetDisplayMode: Exclusive full-screen present mode in use");
         DDrawModeSize* modeSize = m_commonIntf->GetModeSize();
         if (modeSize->width != dwWidth || modeSize->height != dwHeight) {
           modeSize->width  = dwWidth;
@@ -643,17 +692,18 @@ namespace dxvk {
     if (unlikely(dwFlags & DDWAITVB_BLOCKBEGINEVENT))
       return DDERR_UNSUPPORTED;
 
+    D3DCommonDevice* commonD3DDevice = m_commonIntf->GetCommonD3DDevice();
+
+    if (unlikely(commonD3DDevice == nullptr))
+      return m_proxy->WaitForVerticalBlank(dwFlags, hEvent);
+
     // Switch to a default presentation interval when an application
     // tries to wait for vertical blank, if we're not already doing so
-    D3DCommonDevice* commonDevice = m_commonIntf->GetCommonD3DDevice();
-    if (unlikely(commonDevice != nullptr && !m_commonIntf->GetWaitForVBlank())) {
+    if (unlikely(!m_commonIntf->GetWaitForVBlank())) {
       Logger::info("DDraw4Interface::WaitForVerticalBlank: Switching to D3DPRESENT_INTERVAL_DEFAULT for presentation");
-
-      d3d9::D3DPRESENT_PARAMETERS resetParams = *commonDevice->GetPresentParameters();
-      resetParams.PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT;
-      HRESULT hr = commonDevice->ResetD3D9Swapchain(&resetParams);
-      if (likely(SUCCEEDED(hr)))
-        m_commonIntf->SetWaitForVBlank(true);
+      IDxvkLegacyD3DDeviceBridge* deviceBridge = commonD3DDevice->GetD3D9DeviceBridge();
+      deviceBridge->UpdatePresentInterval(D3DPRESENT_INTERVAL_DEFAULT);
+      m_commonIntf->SetWaitForVBlank(true);
     }
 
     return DD_OK;
@@ -663,21 +713,23 @@ namespace dxvk {
     if (unlikely(lpdwTotal == nullptr && lpdwFree == nullptr))
       return DD_OK;
 
+    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+
     static constexpr DWORD Megabytes = 1024 * 1024;
     static constexpr DWORD MaxMemory = ddrawCaps::MaxTextureMemory * Megabytes;
     static constexpr DWORD ReservedMemory = ddrawCaps::ReservedTextureMemory * Megabytes;
 
-    D3DCommonDevice* commonDevice = m_commonIntf->GetCommonD3DDevice();
-    if (likely(commonDevice != nullptr)) {
-      d3d9::IDirect3DDevice9* d3d9Device = commonDevice->GetD3D9Device();
+    D3DCommonDevice* commonD3DDevice = m_commonIntf->GetCommonD3DDevice();
+    if (likely(commonD3DDevice != nullptr)) {
+      d3d9::IDirect3DDevice9* d3d9Device = commonD3DDevice->GetD3D9Device();
 
-      DWORD total9 = static_cast<DWORD>(commonDevice->GetTotalTextureMemory());
+      DWORD total9 = static_cast<DWORD>(commonD3DDevice->GetTotalTextureMemory());
       DWORD free9  = static_cast<DWORD>(d3d9Device->GetAvailableTextureMem());
 
       if (likely(total9 >= MaxMemory)) {
         const DWORD delta = total9 - MaxMemory;
         total9 = MaxMemory - ReservedMemory;
-        free9 = free9 > delta + ReservedMemory ? free9 - (delta + ReservedMemory) : 0;
+        free9 = free9 > delta + ReservedMemory ? free9 - (delta + ReservedMemory) : 0u;
       }
 
       //Logger::debug(str::format("DDraw4Interface::GetAvailableVidMem: Total: ", total9));
@@ -686,27 +738,27 @@ namespace dxvk {
       if (lpdwTotal != nullptr)
         *lpdwTotal = total9;
       if (lpdwFree != nullptr)
-        *lpdwFree  = free9;
+        *lpdwFree  = d3dOptions->reportFreeTextureMemory ? free9 : 0u;
 
     } else {
-      DWORD total6 = 0;
-      DWORD free6  = 0;
+      DWORD total6 = 0u;
+      DWORD free6  = 0u;
 
       HRESULT hr = m_proxy->GetAvailableVidMem(lpDDCaps, &total6, &free6);
       if (unlikely(FAILED(hr))) {
         Logger::err("DDraw4Interface::GetAvailableVidMem: Failed proxied call");
         if (lpdwTotal != nullptr)
-          *lpdwTotal = 0;
+          *lpdwTotal = 0u;
         if (lpdwFree != nullptr)
-          *lpdwFree  = 0;
+          *lpdwFree  = 0u;
         return hr;
       }
 
       //Logger::debug(str::format("DDraw4Interface::GetAvailableVidMem: DDraw Total: ", total6));
       //Logger::debug(str::format("DDraw4Interface::GetAvailableVidMem: DDraw Free : ", free6));
 
-      DWORD total9 = 0;
-      DWORD free9  = 0;
+      DWORD total9 = 0u;
+      DWORD free9  = 0u;
 
       if (unlikely(total6 < MaxMemory)) {
         total9 = total6;
@@ -714,7 +766,7 @@ namespace dxvk {
       } else {
         const DWORD delta = total6 - MaxMemory;
         total9 = MaxMemory - ReservedMemory;
-        free9 = free6 > delta + ReservedMemory ? free6 - (delta + ReservedMemory) : 0;
+        free9 = free6 > delta + ReservedMemory ? free6 - (delta + ReservedMemory) : 0u;
       }
 
       //Logger::debug(str::format("DDraw4Interface::GetAvailableVidMem: Total: ", total9));
@@ -723,7 +775,7 @@ namespace dxvk {
       if (lpdwTotal != nullptr)
         *lpdwTotal = total9;
       if (lpdwFree != nullptr)
-        *lpdwFree  = free9;
+        *lpdwFree  = d3dOptions->reportFreeTextureMemory ? free9 : 0u;
     }
 
     return DD_OK;
@@ -755,18 +807,9 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw4Interface::TestCooperativeLevel() {
-    D3DCommonDevice* commonDevice = m_commonIntf->GetCommonD3DDevice();
-
-    if (unlikely(commonDevice == nullptr))
-      return m_proxy->TestCooperativeLevel();
-
-    d3d9::IDirect3DDevice9* d3d9Device = commonDevice->GetD3D9Device();
-
-    HRESULT hr = d3d9Device->TestCooperativeLevel();
-    if (unlikely(FAILED(hr)))
-      return DDERR_NOEXCLUSIVEMODE;
-
-    return DD_OK;
+    // This needs to be forwarded to DDraw in all cases,
+    // because D3D9 won't have visibility over DDraw mode switches
+    return m_proxy->TestCooperativeLevel();
   }
 
   HRESULT STDMETHODCALLTYPE DDraw4Interface::GetDeviceIdentifier(LPDDDEVICEIDENTIFIER pDDDI, DWORD dwFlags) {
@@ -775,29 +818,52 @@ namespace dxvk {
 
     // We need to share the device identifier with the underlying
     // DDraw implementation, as some games validate it in various places
-    DDDEVICEIDENTIFIER pDDDIproxy = { };
+    DDDEVICEIDENTIFIER pDDDIproxy;
     HRESULT hr = m_proxy->GetDeviceIdentifier(&pDDDIproxy, dwFlags);
     if (unlikely(FAILED(hr)))
       return hr;
 
     const d3d9::D3DADAPTER_IDENTIFIER9* adapterIdentifier9 = m_commonIntf->GetAdapterIdentifier();
-    // This is typically the "2D accelerator" in the system
+    // This is the "2D accelerator" device in the system
     if (unlikely(dwFlags & DDGDI_GETHOSTIDENTIFIER)) {
-      CopyToStringArray(pDDDI->szDriver, "vga.dll");
+      static constexpr uint16_t CompatHostVendorID = static_cast<uint16_t>(DDrawGpuVendor::VGA);
+      static const char* CompatHostDriver = GetDriverDLL(CompatHostVendorID);
       // The Matrox G400 TechDemo expects the description to be aligned with native
-      CopyToStringArray(pDDDI->szDescription, "DirectDraw HAL");
+      static const char* CompatHostDescription = "DirectDraw HAL";
+
+      CopyToStringArray(pDDDI->szDriver, CompatHostDriver);
+      CopyToStringArray(pDDDI->szDescription, CompatHostDescription);
       pDDDI->liDriverVersion.QuadPart = 0;
-      pDDDI->dwVendorId               = 0;
+      pDDDI->dwVendorId               = CompatHostVendorID;
       pDDDI->dwDeviceId               = 0;
       pDDDI->dwSubSysId               = 0;
       pDDDI->dwRevision               = 0;
       pDDDI->guidDeviceIdentifier     = pDDDIproxy.guidDeviceIdentifier;
+    } else if (unlikely(m_commonIntf->GetOptions()->glideCompatibilityMode)) {
+      static constexpr uint16_t Compat3dfxVendorID = static_cast<uint16_t>(DDrawGpuVendor::Зdfx);
+      static constexpr uint16_t Compat3dfXDeviceID = 0x0009; // Voodoo 4 4500
+      static const char* Compat3dfxDriver = GetDriverDLL(Compat3dfxVendorID);
+      static const char* Compat3dfxDescription = "3dfx Voodoo Series";
+
+      CopyToStringArray(pDDDI->szDriver, Compat3dfxDriver);
+      CopyToStringArray(pDDDI->szDescription, Compat3dfxDescription);
+      pDDDI->liDriverVersion.QuadPart = 0;
+      pDDDI->dwVendorId               = Compat3dfxVendorID;
+      pDDDI->dwDeviceId               = Compat3dfXDeviceID;
+      pDDDI->dwSubSysId               = adapterIdentifier9->SubSysId;
+      pDDDI->dwRevision               = adapterIdentifier9->Revision;
+      pDDDI->guidDeviceIdentifier     = pDDDIproxy.guidDeviceIdentifier;
     } else {
-      memcpy(&pDDDI->szDriver,      &adapterIdentifier9->Driver,      sizeof(adapterIdentifier9->Driver));
+      const uint16_t vendorId = GetDriverVendorID(adapterIdentifier9->VendorId);
+      const char* driver = GetDriverDLL(vendorId);
+
+      CopyToStringArray(pDDDI->szDriver, driver);
+      // MAX_DDDEVICEID_STRING is identical to MAX_DEVICE_IDENTIFIER_STRING
+      static_assert(MAX_DDDEVICEID_STRING == MAX_DEVICE_IDENTIFIER_STRING);
       memcpy(&pDDDI->szDescription, &adapterIdentifier9->Description, sizeof(adapterIdentifier9->Description));
       // Neither ATI, nor Nvidia (Windows XP) native drivers at the time reported a version
       pDDDI->liDriverVersion.QuadPart = 0;
-      pDDDI->dwVendorId               = adapterIdentifier9->VendorId;
+      pDDDI->dwVendorId               = vendorId;
       pDDDI->dwDeviceId               = adapterIdentifier9->DeviceId;
       pDDDI->dwSubSysId               = adapterIdentifier9->SubSysId;
       pDDDI->dwRevision               = adapterIdentifier9->Revision;

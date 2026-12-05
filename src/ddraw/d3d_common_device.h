@@ -2,10 +2,17 @@
 
 #include "ddraw_include.h"
 
+#include "d3d_viewport.h"
+
+#include "../d3d9/d3d9_bridge.h"
+
+#include <vector>
+
 namespace dxvk {
 
   class DDrawCommonSurface;
   class DDrawCommonInterface;
+
   class D3DCommonInterface;
 
   class DDraw7Surface;
@@ -23,20 +30,17 @@ namespace dxvk {
 
     D3DCommonDevice(
           DDrawCommonInterface* commonIntf,
+          Com<d3d9::IDirect3DDevice9>&& device9,
+          Com<IDxvkLegacyD3DDeviceBridge>&& deviceBridge,
           GUID deviceGUID,
-          const d3d9::D3DPRESENT_PARAMETERS* pParams9,
+          d3d9::D3DMULTISAMPLE_TYPE multiSampeType9,
           DWORD creationFlags9);
 
     ~D3DCommonDevice();
 
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) {
-      *ppvObject = this;
-      return S_OK;
-    }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
 
     D3DCommonInterface* GetCommonD3DInterface() const;
-
-    HRESULT ResetD3D9Swapchain(d3d9::D3DPRESENT_PARAMETERS* params);
 
     DDrawSurface* GetCurrentRenderTarget() const;
 
@@ -51,6 +55,14 @@ namespace dxvk {
     bool IsCurrentRenderTarget(DDrawCommonSurface* commonSurface) const;
 
     void UpdateSurfaceDirtyTracking(bool dirtyRenderTarget, bool dirtyDepthStencil, bool dirtyPrimarySurface);
+
+    HRESULT GetClipStatusCommon(D3DCLIPSTATUS* clip_status);
+
+    HRESULT AddViewportCommon(D3DViewport* viewport);
+
+    HRESULT DeleteViewportCommon(D3DViewport* viewport);
+
+    HRESULT NextViewportCommon(D3DViewport* viewport, D3DViewport** nextViewport, DWORD flags);
 
     void SetDepthWriteEnabled(bool isDepthWriteEnabled) {
       m_isDepthWriteEnabled = isDepthWriteEnabled;
@@ -87,6 +99,25 @@ namespace dxvk {
 
     uint32_t GetTotalTextureMemory() const {
       return m_totalMemory;
+    }
+
+    void SetPresentRect(RECT* presentRect) {
+      if (likely(presentRect != nullptr))
+        m_presentRect = *presentRect;
+
+      if (likely(m_presentRect.left != 0 || m_presentRect.top != 0 ||
+                 m_presentRect.right != 0 || m_presentRect.bottom != 0)) {
+        m_aspectRatioCorrection = true;
+      } else {
+        m_aspectRatioCorrection = false;
+      }
+    }
+
+    const RECT* GetPresentRect() const {
+      if (!m_aspectRatioCorrection)
+        return nullptr;
+
+      return &m_presentRect;
     }
 
     D3DMATERIALHANDLE GetCurrentMaterialHandle() const {
@@ -145,24 +176,28 @@ namespace dxvk {
       m_textureMapBlend = textureMapBlend;
     }
 
-    const d3d9::D3DPRESENT_PARAMETERS* GetPresentParameters() const {
-      return &m_params9;
+    void SetCurrentViewportInternal(D3DViewport* currentViewport) {
+      m_currentViewport = currentViewport;
     }
 
-    d3d9::D3DMULTISAMPLE_TYPE GetMultiSampleType() const {
-      return m_params9.MultiSampleType;
+    D3DViewport* GetCurrentViewportInternal() const {
+      return m_currentViewport.ptr();
+    }
+
+    d3d9::D3DMULTISAMPLE_TYPE GetD3D9MultiSampleType() const {
+      return m_multiSampeType9;
     }
 
     DWORD GetD3D9CreationFlags() const {
       return m_creationFlags9;
     }
 
-    void SetD3D9Device(Com<d3d9::IDirect3DDevice9>&& device9) {
-      m_device9 = device9;
-    }
-
     d3d9::IDirect3DDevice9* GetD3D9Device() const {
       return m_device9.ptr();
+    }
+
+    IDxvkLegacyD3DDeviceBridge* GetD3D9DeviceBridge() const {
+      return m_bridge.ptr();
     }
 
     void SetD3D7Device(D3D7Device* device7) {
@@ -207,43 +242,51 @@ namespace dxvk {
 
   private:
 
-    bool                        m_inScene             = false;
+    bool                            m_inScene               = false;
     // D3DRENDERSTATE_ZWRITEENABLE, defaults to TRUE.
     // Used only for D3D9 depth stencil surface dirtying.
-    bool                        m_isDepthWriteEnabled = true;
+    bool                            m_isDepthWriteEnabled   = true;
+    bool                            m_aspectRatioCorrection = false;
 
-    DDrawCommonInterface*       m_commonIntf          = nullptr;
+    DDrawCommonInterface*           m_commonIntf            = nullptr;
 
-    GUID                        m_deviceGUID;
-    uint32_t                    m_totalMemory         = 0;
+    GUID                            m_deviceGUID;
+    uint32_t                        m_totalMemory           = 0u;
 
-    D3DMATERIALHANDLE           m_materialHandle      = 0;
-    D3DTEXTUREHANDLE            m_textureHandle       = 0;
+    // Used for aspect ratio correction on back buffer resize
+    RECT                            m_presentRect           = { };
+
+    D3DMATERIALHANDLE               m_materialHandle        = 0u;
+    D3DTEXTUREHANDLE                m_textureHandle         = 0u;
 
     // D3DRENDERSTATE_COLORKEYENABLE
-    DWORD                       m_colorKeyEnable      = FALSE;
+    DWORD                           m_colorKeyEnable        = FALSE;
     // D3DRENDERSTATE_COLORKEYBLENDENABLE
-    DWORD                       m_colorKeyBlendEnable = FALSE;
+    DWORD                           m_colorKeyBlendEnable   = FALSE;
     // D3DRENDERSTATE_ANTIALIAS
-    DWORD                       m_antialias           = D3DANTIALIAS_NONE;
+    DWORD                           m_antialias             = D3DANTIALIAS_NONE;
     // D3DRENDERSTATE_LINEPATTERN
-    D3DLINEPATTERN              m_linePattern         = { };
+    D3DLINEPATTERN                  m_linePattern           = { };
     // D3DRENDERSTATE_TEXTUREMAPBLEND
-    DWORD                       m_textureMapBlend     = D3DTBLEND_MODULATE;
+    DWORD                           m_textureMapBlend       = D3DTBLEND_MODULATE;
 
-    d3d9::D3DPRESENT_PARAMETERS m_params9;
-    DWORD                       m_creationFlags9      = 0;
+    d3d9::D3DMULTISAMPLE_TYPE       m_multiSampeType9       = d3d9::D3DMULTISAMPLE_NONE;
+    DWORD                           m_creationFlags9        = 0u;
 
-    Com<d3d9::IDirect3DDevice9> m_device9;
+    Com<D3DViewport>                m_currentViewport;
+    std::vector<Com<D3DViewport>>   m_viewports;
 
-    D3D7Device*                 m_device7             = nullptr;
-    D3D6Device*                 m_device6             = nullptr;
-    D3D5Device*                 m_device5             = nullptr;
-    D3D3Device*                 m_device3             = nullptr;
+    Com<d3d9::IDirect3DDevice9>     m_device9;
+    Com<IDxvkLegacyD3DDeviceBridge> m_bridge;
+
+    D3D7Device*                     m_device7               = nullptr;
+    D3D6Device*                     m_device6               = nullptr;
+    D3D5Device*                     m_device5               = nullptr;
+    D3D3Device*                     m_device3               = nullptr;
 
     // Track the origin device, as in the device
     // that gets created through a CreateDevice call
-    IUnknown*                   m_origin              = nullptr;
+    IUnknown*                       m_origin                = nullptr;
 
   };
 

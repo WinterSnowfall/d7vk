@@ -15,11 +15,14 @@ namespace dxvk {
 
     InitReturnPtr(ppvObject);
 
-    if (riid == __uuidof(IUnknown) || riid == __uuidof(IClassFactory)) {
+    if (likely(riid == __uuidof(IUnknown)
+            || riid == __uuidof(IClassFactory))) {
       *ppvObject = ref(this);
       return S_OK;
     }
 
+    Logger::warn("DDrawClassFactory::QueryInterface: Unknown interface query");
+    Logger::warn(str::format(riid));
     return E_NOINTERFACE;
   }
 
@@ -27,8 +30,10 @@ namespace dxvk {
     return m_createInstance(pUnkOuter, riid, ppvObject);
   }
 
+  // Allegedly used for cacheing/keeping queried objects in memory. Docs state:
+  // "Most clients do not need to call this method. It is provided only for those clients
+  //  that require special performance in creating multiple instances of their objects."
   HRESULT STDMETHODCALLTYPE DDrawClassFactory::LockServer(BOOL fLock) {
-    Logger::warn("!!! DDrawClassFactory::LockServer: Stub");
     return S_OK;
   }
 

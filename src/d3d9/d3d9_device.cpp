@@ -7888,4 +7888,14 @@ namespace dxvk {
     return m_csChunk->empty() ? m_csSeqNum : m_csSeqNum + 1;
   }
 
+  void D3D9DeviceEx::UpdatePresentInterval(uint32_t presentInterval) {
+    if (likely(m_d3dCompatibility.test(D3DCompatibility::D3D7)))
+      m_implicitSwapchain->UpdatePresentInterval(presentInterval);
+  }
+
+  void D3D9DeviceEx::UpdateFullScreenWindowSize() {
+    if (likely(m_d3dCompatibility.test(D3DCompatibility::D3D7)))
+      m_implicitSwapchain->UpdateFullScreenWindowSize();
+  }
+
 }

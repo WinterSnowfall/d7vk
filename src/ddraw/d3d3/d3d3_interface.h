@@ -9,13 +9,8 @@
 #include "../ddraw_common_interface.h"
 #include "../d3d_common_interface.h"
 
-#include "../../d3d9/d3d9_bridge.h"
-
 namespace dxvk {
 
-  /**
-  * \brief D3D3 interface implementation
-  */
   class D3D3Interface final : public DDrawChildObject<IUnknown, IDirect3D> {
 
   public:
@@ -54,13 +49,9 @@ namespace dxvk {
 
   private:
 
-    Com<IDxvkLegacyD3DInterfaceBridge> m_bridge;
-
     Com<D3DCommonInterface>            m_commonD3DIntf;
 
     DDrawCommonInterface*              m_commonIntf = nullptr;
-
-    D3DDEVICEDESC3                     m_desc;
 
     Com<D3D6Interface, false>          m_d3d6Intf;
     Com<D3D5Interface, false>          m_d3d5Intf;

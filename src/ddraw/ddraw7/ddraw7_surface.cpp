@@ -30,20 +30,15 @@ namespace dxvk {
       throw DxvkError("DDraw7Surface: ERROR! Failed to retrieve the common interface!");
     }
 
-    if (m_commonSurf == nullptr)
+    if (m_commonSurf == nullptr) {
       m_commonSurf = new DDrawCommonSurface(m_commonIntf);
 
-    // Retrieve and cache the proxy surface desc
-    if (!m_commonSurf->IsDesc2Set()) {
-      DDSURFACEDESC2 desc2;
-      desc2.dwSize = sizeof(DDSURFACEDESC2);
-      HRESULT hr = m_proxy->GetSurfaceDesc(&desc2);
+      // Retrieve and cache the proxy surface desc
+      DDSURFACEDESC2 desc;
+      desc.dwSize = sizeof(DDSURFACEDESC2);
+      m_proxy->GetSurfaceDesc(&desc);
 
-      if (unlikely(FAILED(hr))) {
-        throw DxvkError("DDraw7Surface: ERROR! Failed to retrieve new surface desc!");
-      } else {
-        m_commonSurf->SetDesc2(desc2);
-      }
+      m_commonSurf->SetDesc(desc);
     }
 
     // Retrieve and cache the next surface in a flippable chain
@@ -55,6 +50,40 @@ namespace dxvk {
         // The call to EnumAttachedSurfaces has incremented the public ref
         m_nextFlippable->Release();
         //Logger::debug("DDraw7Surface: Retrieved the next swapchain surface");
+      }
+    }
+
+    DDraw7Interface* ddraw7Intf = m_commonIntf->GetDD7Interface();
+    // Create an offscreen plain shadow surface in system memory, if needed
+    if (unlikely(m_commonSurf->IsPrimarySurface() &&
+                 m_commonIntf->GetOptions()->forceLegacyPresent &&
+                 ddraw7Intf != nullptr &&
+                !m_commonSurf->IsPalettedFormat())) {
+      const DDSURFACEDESC2* surfaceDesc = m_commonSurf->GetDesc();
+
+      DDSURFACEDESC2 shadowDesc = { };
+      shadowDesc.dwSize = sizeof(DDSURFACEDESC2);
+      shadowDesc.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT;
+      shadowDesc.dwWidth = surfaceDesc->dwWidth;
+      shadowDesc.dwHeight = surfaceDesc->dwHeight;
+      shadowDesc.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE;
+
+      // Creating the shadow surface in system memory speeds up our own uploads/downloads,
+      // however it might cause stuttering or regress performance if WineD3D performs
+      // optimized GPU-to-GPU blitting on the primary surface, e.g. Star Trek: Armada
+      if (likely(m_commonIntf->GetOptions()->systemMemoryShadow))
+        shadowDesc.ddsCaps.dwCaps |= DDSCAPS_SYSTEMMEMORY;
+
+      Com<IDirectDrawSurface7> ddraw7SurfaceShadow;
+      HRESULT hr = ddraw7Intf->GetProxied()->CreateSurface(&shadowDesc, &ddraw7SurfaceShadow, NULL);
+      if (unlikely(FAILED(hr))) {
+        Logger::warn("DDraw7Surface: Failed to create shadow surface");
+      } else {
+        DDrawCommonSurface* commonShadowSurf = m_commonSurf->GetCommonShadowSurface();
+        m_shadowSurf = new DDraw7Surface(commonShadowSurf, std::move(ddraw7SurfaceShadow),
+                                         ddraw7Intf, nullptr, false);
+        if (commonShadowSurf == nullptr)
+          m_commonSurf->SetCommonShadowSurface(m_shadowSurf->GetCommonSurface());
       }
     }
 
@@ -71,8 +100,8 @@ namespace dxvk {
     if (m_parent != nullptr && m_isChildObject)
       m_parent->AddRef();
 
-    // Cube map face surfaces
-    m_cubeMapSurfaces.fill(nullptr);
+    // Cube texture face surfaces
+    m_cubeTexSurfaces.fill(nullptr);
 
     //Logger::debug(str::format("DDraw7Surface: Created a new surface nr. [[7-", std::hex, this, "]]"));
 
@@ -99,9 +128,9 @@ namespace dxvk {
       m_depthStencil->SetParentSurface(nullptr);
 
     // Release all public references on all attached surfaces
-    for (auto & attachedSurface : m_attachedSurfaces) {
+    for (auto& attachedSurface : m_attachedSurfaces) {
       attachedSurface.second->SetParentSurface(nullptr);
-      uint32_t attachedRef;
+      uint32_t attachedRef = 0u;
       do {
         attachedRef = attachedSurface.second->Release();
       } while (attachedRef > 0);
@@ -142,8 +171,8 @@ namespace dxvk {
       return E_NOINTERFACE;
     }
     // Some games query for legacy ddraw surfaces
-    if (unlikely(riid == __uuidof(IUnknown)
-              || riid == __uuidof(IDirectDrawSurface))) {
+    if (riid == __uuidof(IUnknown)
+     || riid == __uuidof(IDirectDrawSurface)) {
       if (m_commonSurf->GetDDSurface() != nullptr)
         return m_commonSurf->GetDDSurface()->QueryInterface(riid, ppvObject);
 
@@ -265,10 +294,11 @@ namespace dxvk {
       return DDERR_UNSUPPORTED;
     }
 
+    DDraw7Surface* sourceSurface = static_cast<DDraw7Surface*>(lpDDSrcSurface);
+
     // Write back any dirty surface data from bound D3D9 back buffers or
     // depth stencils, for both the source surface and the current surface
-    if (likely(lpDDSrcSurface != nullptr)) {
-      DDraw7Surface* sourceSurface = static_cast<DDraw7Surface*>(lpDDSrcSurface);
+    if (likely(sourceSurface != nullptr)) {
       sourceSurface->DownloadSurfaceData();
     }
     // No point in downloading the destination surface if it's going to be overwritten
@@ -284,9 +314,8 @@ namespace dxvk {
       const bool exclusiveMode = m_commonIntf->GetCooperativeLevel() & DDSCL_EXCLUSIVE;
 
       // Windowed mode presentation path
-      if (!exclusiveMode && lpDDSrcSurface != nullptr && m_commonSurf->IsPrimarySurface()) {
+      if (!exclusiveMode && sourceSurface != nullptr && m_commonSurf->IsPrimarySurface()) {
         // TODO: Handle this properly, not by uploading the RT again
-        DDraw7Surface* sourceSurface = static_cast<DDraw7Surface*>(lpDDSrcSurface);
         DDraw7Surface* renderTarget = m_commonSurf->GetCommonD3DDevice()->GetCurrentRenderTarget7();
 
         if (sourceSurface == renderTarget) {
@@ -297,26 +326,24 @@ namespace dxvk {
       }
     }
 
-    HRESULT hr;
-    if (unlikely(lpDDSrcSurface == nullptr)) {
-      hr = GetShadowOrProxied()->Blt(lpDestRect, lpDDSrcSurface, lpSrcRect, dwFlags, lpDDBltFx);
-    } else {
-      DDraw7Surface* sourceSurface = static_cast<DDraw7Surface*>(lpDDSrcSurface);
-      hr = GetShadowOrProxied()->Blt(lpDestRect, sourceSurface->GetShadowOrProxied(), lpSrcRect, dwFlags, lpDDBltFx);
-    }
+    HRESULT hr = GetProxiedOrShadow()->Blt(lpDestRect,
+                                           sourceSurface != nullptr ? sourceSurface->GetProxiedOrShadow() : nullptr,
+                                           lpSrcRect, dwFlags, lpDDBltFx);
     if (unlikely(FAILED(hr)))
       return hr;
 
     m_commonSurf->DirtyDDrawSurface();
 
     if (m_shadowSurf != nullptr && d3d9Device != nullptr) {
-      const bool shouldPresent = m_commonIntf->GetOptions()->legacyPresentGuard == D3DLegacyPresentGuard::Auto ?
+      const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+      const bool shouldPresent = d3dOptions->legacyPresentGuard == D3DLegacyPresentGuard::Auto ?
                                 !m_commonSurf->GetCommonD3DDevice()->IsInScene() :
-                                 m_commonIntf->GetOptions()->legacyPresentGuard == D3DLegacyPresentGuard::Strict ?
+                                 d3dOptions->legacyPresentGuard == D3DLegacyPresentGuard::Strict ?
                                  false : true;
       if (shouldPresent) {
         InitializeOrUploadD3D9();
-        d3d9Device->Present(NULL, NULL, NULL, NULL);
+        const RECT* presentRect = m_commonSurf->GetCommonD3DDevice()->GetPresentRect();
+        d3d9Device->Present(NULL, presentRect, NULL, NULL);
       }
     }
 
@@ -335,11 +362,12 @@ namespace dxvk {
       return DDERR_UNSUPPORTED;
     }
 
+    DDraw7Surface* sourceSurface = static_cast<DDraw7Surface*>(lpDDSrcSurface);
+
     const RECT* sourceFullSurfaceRect = nullptr;
     // Write back any dirty surface data from bound D3D9 back buffers or
     // depth stencils, for both the source surface and the current surface
-    if (likely(lpDDSrcSurface != nullptr)) {
-      DDraw7Surface* sourceSurface = static_cast<DDraw7Surface*>(lpDDSrcSurface);
+    if (likely(sourceSurface != nullptr)) {
       sourceSurface->DownloadSurfaceData();
       sourceFullSurfaceRect = sourceSurface->GetCommonSurface()->GetFullSurfaceRect();
     }
@@ -356,9 +384,8 @@ namespace dxvk {
       const bool exclusiveMode = m_commonIntf->GetCooperativeLevel() & DDSCL_EXCLUSIVE;
 
       // Windowed mode presentation path
-      if (!exclusiveMode && lpDDSrcSurface != nullptr && m_commonSurf->IsPrimarySurface()) {
+      if (!exclusiveMode && sourceSurface != nullptr && m_commonSurf->IsPrimarySurface()) {
         // TODO: Handle this properly, not by uploading the RT again
-        DDraw7Surface* sourceSurface = static_cast<DDraw7Surface*>(lpDDSrcSurface);
         DDraw7Surface* renderTarget = m_commonSurf->GetCommonD3DDevice()->GetCurrentRenderTarget7();
 
         if (sourceSurface == renderTarget) {
@@ -369,33 +396,31 @@ namespace dxvk {
       }
     }
 
-    HRESULT hr;
-    if (unlikely(lpDDSrcSurface == nullptr)) {
-      hr = GetShadowOrProxied()->BltFast(dwX, dwY, lpDDSrcSurface, lpSrcRect, dwTrans);
-    } else {
-      DDraw7Surface* sourceSurface = static_cast<DDraw7Surface*>(lpDDSrcSurface);
-      hr = GetShadowOrProxied()->BltFast(dwX, dwY, sourceSurface->GetShadowOrProxied(), lpSrcRect, dwTrans);
-    }
+    HRESULT hr = GetProxiedOrShadow()->BltFast(dwX, dwY,
+                                               sourceSurface != nullptr ? sourceSurface->GetProxiedOrShadow() : nullptr,
+                                               lpSrcRect, dwTrans);
     if (unlikely(FAILED(hr)))
       return hr;
 
     m_commonSurf->DirtyDDrawSurface();
 
     if (m_shadowSurf != nullptr && d3d9Device != nullptr) {
-      const bool shouldPresent = m_commonIntf->GetOptions()->legacyPresentGuard == D3DLegacyPresentGuard::Auto ?
+      const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+      const bool shouldPresent = d3dOptions->legacyPresentGuard == D3DLegacyPresentGuard::Auto ?
                                 !m_commonSurf->GetCommonD3DDevice()->IsInScene() :
-                                 m_commonIntf->GetOptions()->legacyPresentGuard == D3DLegacyPresentGuard::Strict ?
+                                 d3dOptions->legacyPresentGuard == D3DLegacyPresentGuard::Strict ?
                                  false : true;
       if (shouldPresent) {
         InitializeOrUploadD3D9();
-        d3d9Device->Present(NULL, NULL, NULL, NULL);
+        const RECT* presentRect = m_commonSurf->GetCommonD3DDevice()->GetPresentRect();
+        d3d9Device->Present(NULL, presentRect, NULL, NULL);
       }
     }
 
     return DD_OK;
   }
 
-  // This call will only detach DDSCAPS_ZBUFFER type surfaces and will reject anything else.
+  // This call will technically only detach DDSCAPS_ZBUFFER type surfaces and will reject anything else.
   HRESULT STDMETHODCALLTYPE DDraw7Surface::DeleteAttachedSurface(DWORD dwFlags, LPDIRECTDRAWSURFACE7 lpDDSAttachedSurface) {
     if (unlikely(lpDDSAttachedSurface != nullptr
              && !DDrawCommonInterface::IsWrappedSurface(lpDDSAttachedSurface))) {
@@ -403,27 +428,44 @@ namespace dxvk {
       return DDERR_UNSUPPORTED;
     }
 
-    if (lpDDSAttachedSurface == nullptr) {
-      HRESULT hr = m_proxy->DeleteAttachedSurface(dwFlags, lpDDSAttachedSurface);
+    DDraw7Surface* attachedSurf = static_cast<DDraw7Surface*>(lpDDSAttachedSurface);
+
+    // If lpDDSAttachedSurface is NULL, then all surfaces are detached
+    if (attachedSurf == nullptr) {
+      HRESULT hr = m_proxy->DeleteAttachedSurface(dwFlags, nullptr);
       if (unlikely(FAILED(hr)))
         return hr;
 
-      // If lpDDSAttachedSurface is NULL, then all surfaces are detached
-      m_depthStencil = nullptr;
+      // By alterning the elements of the swapchain, the flags associated with the attached surface may change
+      if (m_nextFlippable != nullptr)
+        m_nextFlippable->GetCommonSurface()->RefreshSurfaceDescripton(false);
+
+      m_depthStencil  = nullptr;
+      m_nextFlippable = nullptr;
+
+      // By alterning the elements of the swapchain, the flags associated with this surface may change
+      m_commonSurf->RefreshSurfaceDescripton(false);
 
       return DD_OK;
     }
-
-    DDraw7Surface* attachedSurf = static_cast<DDraw7Surface*>(lpDDSAttachedSurface);
 
     HRESULT hr = m_proxy->DeleteAttachedSurface(dwFlags, attachedSurf->GetProxied());
     if (unlikely(FAILED(hr)))
       return hr;
 
     attachedSurf->SetParentSurface(nullptr);
+    // By alterning the elements of the swapchain, the flags associated with the attached surface may change
+    attachedSurf->GetCommonSurface()->RefreshSurfaceDescripton(false);
 
-    if (likely(m_depthStencil == attachedSurf))
+    if (likely(m_depthStencil == attachedSurf)) {
       m_depthStencil = nullptr;
+    // Clear the next flippable surface or flippable surface detachment
+    } else if (unlikely(m_nextFlippable == attachedSurf)) {
+      m_nextFlippable = nullptr;
+    }
+
+    // By alterning the elements of the swapchain, the flags associated with this surface may change
+    m_commonSurf->RefreshSurfaceDescripton(false);
 
     return DD_OK;
   }
@@ -441,32 +483,36 @@ namespace dxvk {
     hr = DDENUMRET_OK;
 
     // Wrap surfaces as needed and perform the actual callback the application is requesting
-    auto surfaceIt = attachedSurfaces.begin();
-    while (surfaceIt != attachedSurfaces.end() && hr == DDENUMRET_OK) {
-      Com<IDirectDrawSurface7> surface7 = surfaceIt->surface7;
-
-      try {
-        auto attachedSurfaceIter = m_attachedSurfaces.find(surface7.ptr());
-        if (unlikely(attachedSurfaceIter == m_attachedSurfaces.end())) {
-          // Return the already attached depth surface if it exists
-          if (unlikely(m_depthStencil != nullptr && surface7.ptr() == m_depthStencil->GetProxied())) {
-            hr = lpEnumSurfacesCallback(m_depthStencil.ref(), &surfaceIt->desc2, lpContext);
+    for (auto& attachedSurface : attachedSurfaces) {
+      if (likely(hr == DDENUMRET_OK)) {
+        try {
+          auto attachedSurfaceIter = m_attachedSurfaces.find(attachedSurface.surface7);
+          if (unlikely(attachedSurfaceIter == m_attachedSurfaces.end())) {
+            // Return the already attached depth surface if it exists
+            if (unlikely(m_depthStencil != nullptr && attachedSurface.surface7 == m_depthStencil->GetProxied())) {
+              hr = lpEnumSurfacesCallback(m_depthStencil.ref(), &attachedSurface.desc, lpContext);
+            } else {
+              Com<IDirectDrawSurface7> surface7 = attachedSurface.surface7;
+              Com<DDraw7Surface> ddraw7Surface = new DDraw7Surface(nullptr, std::move(surface7),
+                                                                   m_commonIntf->GetDD7Interface(), this, false);
+              m_attachedSurfaces.emplace(std::piecewise_construct,
+                                         std::forward_as_tuple(ddraw7Surface->GetProxied()),
+                                         std::forward_as_tuple(ddraw7Surface.ref()));
+              hr = lpEnumSurfacesCallback(ddraw7Surface.ref(), &attachedSurface.desc, lpContext);
+            }
           } else {
-            Com<DDraw7Surface> ddraw7Surface = new DDraw7Surface(nullptr, std::move(surface7), m_parent, this, false);
-            m_attachedSurfaces.emplace(std::piecewise_construct,
-                                       std::forward_as_tuple(ddraw7Surface->GetProxied()),
-                                       std::forward_as_tuple(ddraw7Surface.ref()));
-            hr = lpEnumSurfacesCallback(ddraw7Surface.ref(), &surfaceIt->desc2, lpContext);
+            hr = lpEnumSurfacesCallback(attachedSurfaceIter->second.ref(), &attachedSurface.desc, lpContext);
           }
-        } else {
-          hr = lpEnumSurfacesCallback(attachedSurfaceIter->second.ref(), &surfaceIt->desc2, lpContext);
+        } catch (const DxvkError& e) {
+          Logger::err(e.message());
+          return DDERR_GENERIC;
         }
-      } catch (const DxvkError& e) {
-        Logger::err(e.message());
-        return DDERR_GENERIC;
       }
 
-      ++surfaceIt;
+      if (likely(attachedSurface.surface7 != nullptr)) {
+        // Release the refcount which was added during proxied callback enumeration
+        attachedSurface.surface7->Release();
+      }
     }
 
     return DD_OK;
@@ -483,7 +529,7 @@ namespace dxvk {
       return DDERR_UNSUPPORTED;
     }
 
-    Com<DDraw7Surface> overrideSurf = static_cast<DDraw7Surface*>(lpDDSurfaceTargetOverride);
+    DDraw7Surface* overrideSurf = static_cast<DDraw7Surface*>(lpDDSurfaceTargetOverride);
 
     d3d9::IDirect3DDevice9* d3d9Device = m_commonSurf->GetRefreshedD3D9Device();
     // Overlays can have odd video formats which DXVK doesn't support for RT
@@ -510,67 +556,62 @@ namespace dxvk {
       if (unlikely(overrideSurf != nullptr && !overrideSurf->GetCommonSurface()->IsBackBufferOrFlippable()))
         return DDERR_NOTFLIPPABLE;
 
-      // If the interface is waiting for VBlank and we get a no VSync flip, switch
-      // to doing immediate presents by resetting the swapchain appropriately
-      if (unlikely(m_commonIntf->GetWaitForVBlank() && (dwFlags & DDFLIP_NOVSYNC))) {
-        Logger::info("DDraw7Surface::Flip: Switching to D3DPRESENT_INTERVAL_IMMEDIATE for presentation");
+      D3DCommonDevice* commonD3DDevice = m_commonSurf->GetCommonD3DDevice();
 
-        D3DCommonDevice* commonD3DDevice = m_commonSurf->GetCommonD3DDevice();
+      const bool waitsForVBlank         = m_commonIntf->GetWaitForVBlank();
+      const bool shouldNotWaitForVBlank = waitsForVBlank && (dwFlags & DDFLIP_NOVSYNC);
+      const bool shouldWaitForVBlank    = !waitsForVBlank && IsVSyncFlipFlag(dwFlags);
 
-        d3d9::D3DPRESENT_PARAMETERS resetParams = *commonD3DDevice->GetPresentParameters();
-        resetParams.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-        HRESULT hrReset = commonD3DDevice->ResetD3D9Swapchain(&resetParams);
-        if (unlikely(FAILED(hrReset))) {
-          Logger::warn("DDraw7Surface::Flip: Failed D3D9 swapchain reset");
-        } else {
+      if (unlikely(shouldNotWaitForVBlank || shouldWaitForVBlank)) {
+        IDxvkLegacyD3DDeviceBridge* deviceBridge = commonD3DDevice->GetD3D9DeviceBridge();
+        // If the interface is waiting for VBlank and we get a no VSync flip, switch
+        // to doing immediate presents by resetting the swapchain appropriately
+        if (shouldNotWaitForVBlank) {
+          Logger::info("DDraw7Surface::Flip: Switching to D3DPRESENT_INTERVAL_IMMEDIATE for presentation");
+          deviceBridge->UpdatePresentInterval(D3DPRESENT_INTERVAL_IMMEDIATE);
           m_commonIntf->SetWaitForVBlank(false);
-        }
-      // If the interface is not waiting for VBlank and we stop getting DDFLIP_NOVSYNC
-      // flags, reset the swapchain in order to return to VSync presentation using DEFAULT
-      } else if (unlikely(!m_commonIntf->GetWaitForVBlank() && IsVSyncFlipFlag(dwFlags))) {
-        Logger::info("DDraw7Surface::Flip: Switching to D3DPRESENT_INTERVAL_DEFAULT for presentation");
-
-        D3DCommonDevice* commonD3DDevice = m_commonSurf->GetCommonD3DDevice();
-
-        d3d9::D3DPRESENT_PARAMETERS resetParams = *commonD3DDevice->GetPresentParameters();
-        resetParams.PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT;
-        HRESULT hrReset = commonD3DDevice->ResetD3D9Swapchain(&resetParams);
-        if (unlikely(FAILED(hrReset))) {
-          Logger::warn("DDraw7Surface::Flip: Failed D3D9 swapchain reset");
-        } else {
+        // If the interface is not waiting for VBlank and we stop getting DDFLIP_NOVSYNC
+        // flags, reset the swapchain in order to return to VSync presentation using DEFAULT
+        } else if (shouldWaitForVBlank) {
+          Logger::info("DDraw7Surface::Flip: Switching to D3DPRESENT_INTERVAL_DEFAULT for presentation");
+          deviceBridge->UpdatePresentInterval(D3DPRESENT_INTERVAL_DEFAULT);
           m_commonIntf->SetWaitForVBlank(true);
         }
       }
 
+      const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+
       // Workaround for The Sims/other games flipping a different
       // swapchain than the one set on the current D3D device
-      if (unlikely(m_commonIntf->GetOptions()->forceRTFlip && m_commonSurf->IsPrimarySurface())) {
-        m_nextFlippable = m_commonSurf->GetCommonD3DDevice()->GetCurrentRenderTarget7();
+      if (unlikely(d3dOptions->forceRTFlip && m_commonSurf->IsPrimarySurface())) {
+        m_nextFlippable = commonD3DDevice->GetCurrentRenderTarget7();
       }
 
       if (likely(m_nextFlippable != nullptr)) {
-        if (m_commonIntf->GetOptions()->emulateFrontBuffer) {
+        if (d3dOptions->emulateFrontBuffer) {
           InitializeOrUploadD3D9();
           // Workaround for front buffer image retention issues
           if (m_shadowSurf != nullptr && m_nextFlippable->GetCommonSurface()->IsDDrawSurfaceDirty())
-            GetShadowOrProxied()->BltFast(0, 0, m_nextFlippable->GetShadowOrProxied(), nullptr, DDBLTFAST_NOCOLORKEY);
+            GetProxiedOrShadow()->BltFast(0, 0, m_nextFlippable->GetProxiedOrShadow(), nullptr, DDBLTFAST_NOCOLORKEY);
         }
         m_nextFlippable->InitializeOrUploadD3D9();
       } else {
         InitializeOrUploadD3D9();
       }
 
-      d3d9Device->Present(NULL, NULL, NULL, NULL);
+      if (unlikely(exclusiveMode && d3dOptions->forceWindowResize))
+        commonD3DDevice->GetD3D9DeviceBridge()->UpdateFullScreenWindowSize();
+
+      const RECT* presentRect = commonD3DDevice->GetPresentRect();
+      d3d9Device->Present(NULL, presentRect, NULL, NULL);
 
     } else {
+      HRESULT hr = m_proxy->Flip(overrideSurf != nullptr ? overrideSurf->GetProxied() : nullptr, dwFlags);
+      if (unlikely(FAILED(hr)))
+        return hr;
+
       // Update the VBlank wait status based on the flip flags
       m_commonIntf->SetWaitForVBlank(IsVSyncFlipFlag(dwFlags));
-
-      if (overrideSurf == nullptr) {
-        return m_proxy->Flip(lpDDSurfaceTargetOverride, dwFlags);
-      } else {
-        return m_proxy->Flip(overrideSurf->GetShadowOrProxied(), dwFlags);
-      }
     }
 
     return DD_OK;
@@ -580,14 +621,14 @@ namespace dxvk {
     if (unlikely(lpDDSCaps == nullptr || lplpDDAttachedSurface == nullptr))
       return DDERR_INVALIDPARAMS;
 
+    InitReturnPtr(lplpDDAttachedSurface);
+
     Com<IDirectDrawSurface7> surface;
     HRESULT hr = m_proxy->GetAttachedSurface(lpDDSCaps, &surface);
     // These are rather common, as some games query expecting to get nothing in return, for
     // example it's a common use case to query the mip attach chain until nothing is returned
-    if (FAILED(hr)) {
-      *lplpDDAttachedSurface = surface.ptr();
+    if (FAILED(hr))
       return hr;
-    }
 
     try {
       auto attachedSurfaceIter = m_attachedSurfaces.find(surface.ptr());
@@ -596,7 +637,8 @@ namespace dxvk {
         if (unlikely(m_depthStencil != nullptr && surface.ptr() == m_depthStencil->GetProxied())) {
           *lplpDDAttachedSurface = m_depthStencil.ref();
         } else {
-          Com<DDraw7Surface> ddraw7Surface = new DDraw7Surface(nullptr, std::move(surface), m_parent, this, false);
+          Com<DDraw7Surface> ddraw7Surface = new DDraw7Surface(nullptr, std::move(surface),
+                                                               m_commonIntf->GetDD7Interface(), this, false);
           m_attachedSurfaces.emplace(std::piecewise_construct,
                                      std::forward_as_tuple(ddraw7Surface->GetProxied()),
                                      std::forward_as_tuple(ddraw7Surface.ref()));
@@ -607,7 +649,6 @@ namespace dxvk {
       }
     } catch (const DxvkError& e) {
       Logger::err(e.message());
-      *lplpDDAttachedSurface = nullptr;
       return DDERR_GENERIC;
     }
 
@@ -626,7 +667,7 @@ namespace dxvk {
     if (unlikely(lpDDSCaps == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    *lpDDSCaps = m_commonSurf->GetDesc2()->ddsCaps;
+    *lpDDSCaps = m_commonSurf->GetDesc()->ddsCaps;
 
     return DD_OK;
   }
@@ -666,7 +707,7 @@ namespace dxvk {
     // Write back any dirty surface data from bound D3D9 back buffers or depth stencils
     DownloadSurfaceData();
 
-    return GetShadowOrProxied()->GetDC(lphDC);
+    return GetProxiedOrShadow()->GetDC(lphDC);
   }
 
   // Flipping can be done at any time and completes within its call frame
@@ -701,7 +742,7 @@ namespace dxvk {
     if (unlikely(lpDDPixelFormat == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    *lpDDPixelFormat = m_commonSurf->GetDesc2()->ddpfPixelFormat;
+    *lpDDPixelFormat = m_commonSurf->GetDesc()->ddpfPixelFormat;
 
     return DD_OK;
   }
@@ -713,7 +754,7 @@ namespace dxvk {
     if (unlikely(lpDDSurfaceDesc->dwSize != sizeof(DDSURFACEDESC2)))
       return DDERR_INVALIDPARAMS;
 
-    *lpDDSurfaceDesc = *m_commonSurf->GetDesc2();
+    *lpDDSurfaceDesc = *m_commonSurf->GetDesc();
 
     return DD_OK;
   }
@@ -732,17 +773,13 @@ namespace dxvk {
     // Write back any dirty surface data from bound D3D9 back buffers or depth stencils
     DownloadSurfaceData();
 
-    HRESULT hr = GetShadowOrProxied()->Lock(lpDestRect, lpDDSurfaceDesc, dwFlags, hEvent);
+    HRESULT hr = GetProxiedOrShadow()->Lock(lpDestRect, lpDDSurfaceDesc, dwFlags, hEvent);
     if (unlikely(FAILED(hr)))
       return hr;
 
     // For single surface locks, track the READONLY flag in order to skip dirtying
     // on Unlock(). Reset flag tracking in case of multiple simultaneous locks,
     // which are technically possible but extremely rare in practice.
-    //
-    // Note: Using lpDestRect as a key for tracking and/or matching Lock() to Unlock()
-    // calls, as the documentation suggests, isn't feasible, as there are applications
-    // which use nullptr during Lock() calls and then a non-null pointer on Unlock().
     if (likely(!m_readOnlyLock)) {
       m_readOnlyLock = (dwFlags & DDLOCK_READONLY) && !(dwFlags & DDLOCK_WRITEONLY);
     } else {
@@ -764,7 +801,7 @@ namespace dxvk {
       return DD_OK;
     }
 
-    HRESULT hr = GetShadowOrProxied()->ReleaseDC(hDC);
+    HRESULT hr = GetProxiedOrShadow()->ReleaseDC(hDC);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -773,13 +810,15 @@ namespace dxvk {
     if (m_shadowSurf != nullptr) {
       d3d9::IDirect3DDevice9* d3d9Device = m_commonSurf->GetRefreshedD3D9Device();
       if (likely(d3d9Device != nullptr)) {
-        const bool shouldPresent = m_commonIntf->GetOptions()->legacyPresentGuard == D3DLegacyPresentGuard::Auto ?
+        const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+        const bool shouldPresent = d3dOptions->legacyPresentGuard == D3DLegacyPresentGuard::Auto ?
                                   !m_commonSurf->GetCommonD3DDevice()->IsInScene() :
-                                   m_commonIntf->GetOptions()->legacyPresentGuard == D3DLegacyPresentGuard::Strict ?
+                                   d3dOptions->legacyPresentGuard == D3DLegacyPresentGuard::Strict ?
                                    false : true;
         if (shouldPresent) {
           InitializeOrUploadD3D9();
-          d3d9Device->Present(NULL, NULL, NULL, NULL);
+          const RECT* presentRect = m_commonSurf->GetCommonD3DDevice()->GetPresentRect();
+          d3d9Device->Present(NULL, presentRect, NULL, NULL);
         }
       }
     }
@@ -792,29 +831,21 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw7Surface::SetClipper(LPDIRECTDRAWCLIPPER lpDDClipper) {
+    DDrawClipper* ddrawClipper = static_cast<DDrawClipper*>(lpDDClipper);
+
     // A nullptr lpDDClipper gets the current clipper detached
-    if (lpDDClipper == nullptr) {
-      HRESULT hr = m_proxy->SetClipper(lpDDClipper);
-      if (unlikely(FAILED(hr)))
-        return hr;
+    HRESULT hr = m_proxy->SetClipper(ddrawClipper != nullptr ? ddrawClipper->GetProxied() : nullptr);
+    if (unlikely(FAILED(hr)))
+      return hr;
 
-      m_commonSurf->SetClipper(nullptr);
-    } else {
-      DDrawClipper* ddrawClipper = static_cast<DDrawClipper*>(lpDDClipper);
+    m_commonSurf->SetClipper(ddrawClipper);
 
-      HRESULT hr = m_proxy->SetClipper(ddrawClipper->GetProxied());
-      if (unlikely(FAILED(hr)))
-        return hr;
-
-      m_commonSurf->SetClipper(ddrawClipper);
-
+    if (ddrawClipper != nullptr) {
       // Retrieve a hWnd, if needed, during clipper attachment
       HWND hWnd = nullptr;
-      hr = ddrawClipper->GetProxied()->GetHWnd(&hWnd);
-      if (unlikely(FAILED(hr)))
-        return DD_OK;
-
-      m_commonIntf->SetHWND(hWnd);
+      ddrawClipper->GetProxied()->GetHWnd(&hWnd);
+      if (hWnd != nullptr)
+        m_commonIntf->SetHWND(hWnd);
     }
 
     return DD_OK;
@@ -837,18 +868,15 @@ namespace dxvk {
     if (unlikely(FAILED(hr)))
       return hr;
 
-    hr = m_commonSurf->RefreshSurfaceDescripton(false);
-    if (unlikely(FAILED(hr)))
-      Logger::err("DDraw7Surface::SetColorKey: Failed to retrieve updated surface desc");
+    m_commonSurf->RefreshSurfaceDescripton(false);
 
+    // Color keys are used during blits, so make sure the shadow surface is in sync
     if (unlikely(m_shadowSurf != nullptr)) {
       hr = m_shadowSurf->GetProxied()->SetColorKey(dwFlags, lpDDColorKey);
       if (unlikely(FAILED(hr))) {
         Logger::warn("DDraw7Surface::SetColorKey: Failed to set shadow surface color key");
       } else {
-        hr = m_shadowSurf->GetCommonSurface()->RefreshSurfaceDescripton(false);
-        if (unlikely(FAILED(hr)))
-          Logger::warn("DDraw7Surface::SetColorKey: Failed to retrieve updated shadow surface desc");
+        m_shadowSurf->GetCommonSurface()->RefreshSurfaceDescripton(false);
       }
     }
 
@@ -860,31 +888,40 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw7Surface::SetPalette(LPDIRECTDRAWPALETTE lpDDPalette) {
+    DownloadSurfaceData();
+
+    DDrawPalette* ddrawPalette = static_cast<DDrawPalette*>(lpDDPalette);
+
     // A nullptr lpDDPalette gets the current palette detached
-    if (lpDDPalette == nullptr) {
-      HRESULT hr = GetShadowOrProxied()->SetPalette(lpDDPalette);
-      if (unlikely(FAILED(hr)))
-        return hr;
+    HRESULT hr = GetProxiedOrShadow()->SetPalette(ddrawPalette != nullptr ? ddrawPalette->GetProxied() : nullptr);
+    if (unlikely(FAILED(hr)))
+      return hr;
 
-      m_commonSurf->SetPalette(nullptr);
-    } else {
-      DDrawPalette* ddrawPalette = static_cast<DDrawPalette*>(lpDDPalette);
+    m_commonSurf->SetPalette(ddrawPalette);
+    m_commonSurf->DirtyDDrawSurface();
 
-      HRESULT hr = GetShadowOrProxied()->SetPalette(ddrawPalette->GetProxied());
-      if (unlikely(FAILED(hr)))
-        return hr;
-
-      m_commonSurf->SetPalette(ddrawPalette);
+    // We don't currently support P8 primary surfaces
+    if (unlikely(m_shadowSurf != nullptr)) {
+      d3d9::IDirect3DDevice9* d3d9Device = m_commonSurf->GetRefreshedD3D9Device();
+      if (likely(d3d9Device != nullptr)) {
+        const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+        const bool shouldPresent = d3dOptions->legacyPresentGuard == D3DLegacyPresentGuard::Auto ?
+                                  !m_commonSurf->GetCommonD3DDevice()->IsInScene() :
+                                   d3dOptions->legacyPresentGuard == D3DLegacyPresentGuard::Strict ?
+                                   false : true;
+        if (shouldPresent) {
+          InitializeOrUploadD3D9();
+          const RECT* presentRect = m_commonSurf->GetCommonD3DDevice()->GetPresentRect();
+          d3d9Device->Present(NULL, presentRect, NULL, NULL);
+        }
+      }
     }
-
-    // Note: A palette update on a primary surface would cause immediate
-    // presentation, however we don't support P8 primary surfaces
 
     return DD_OK;
   }
 
   HRESULT STDMETHODCALLTYPE DDraw7Surface::Unlock(LPRECT lpSurfaceData) {
-    HRESULT hr = GetShadowOrProxied()->Unlock(lpSurfaceData);
+    HRESULT hr = GetProxiedOrShadow()->Unlock(lpSurfaceData);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -894,13 +931,15 @@ namespace dxvk {
       if (m_shadowSurf != nullptr) {
         d3d9::IDirect3DDevice9* d3d9Device = m_commonSurf->GetRefreshedD3D9Device();
         if (likely(d3d9Device != nullptr)) {
-          const bool shouldPresent = m_commonIntf->GetOptions()->legacyPresentGuard == D3DLegacyPresentGuard::Auto ?
+          const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+          const bool shouldPresent = d3dOptions->legacyPresentGuard == D3DLegacyPresentGuard::Auto ?
                                     !m_commonSurf->GetCommonD3DDevice()->IsInScene() :
-                                     m_commonIntf->GetOptions()->legacyPresentGuard == D3DLegacyPresentGuard::Strict ?
+                                     d3dOptions->legacyPresentGuard == D3DLegacyPresentGuard::Strict ?
                                      false : true;
           if (shouldPresent) {
             InitializeOrUploadD3D9();
-            d3d9Device->Present(NULL, NULL, NULL, NULL);
+            const RECT* presentRect = m_commonSurf->GetCommonD3DDevice()->GetPresentRect();
+            d3d9Device->Present(NULL, presentRect, NULL, NULL);
           }
         }
       }
@@ -950,12 +989,12 @@ namespace dxvk {
 
     InitReturnPtr(lplpDD);
 
-    if (unlikely(m_parent == nullptr)) {
+    if (unlikely(m_commonIntf->GetDD7Interface() == nullptr)) {
       Logger::err("DDraw7Surface::GetDDInterface: Found no valid parent interface");
       return DDERR_NOTFOUND;
     }
 
-    *lplpDD = ref(m_parent);
+    *lplpDD = ref(m_commonIntf->GetDD7Interface());
 
     return DD_OK;
   }
@@ -975,12 +1014,7 @@ namespace dxvk {
     if (unlikely(FAILED(hr)))
       return hr;
 
-    hr = m_commonSurf->RefreshSurfaceDescripton(true);
-    if (unlikely(FAILED(hr))) {
-      Logger::err("DDraw4Surface::SetSurfaceDesc: Failed to retrieve updated surface desc");
-      return hr;
-    }
-
+    m_commonSurf->RefreshSurfaceDescripton(true);
     // We may need to recreate the d3d9 object based on the new desc
     m_commonSurf->ResetD3D9Objects();
 
@@ -1017,59 +1051,58 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw7Surface::SetPriority(DWORD prio) {
-    m_commonSurf->RefreshD3D9Device();
-
-    if (unlikely(!m_commonSurf->IsInitialized()))
-      return m_proxy->SetPriority(prio);
-
+    // Docs: "This method succeeds only on managed textures."
     if (unlikely(!m_commonSurf->IsManaged()))
       return DDERR_INVALIDOBJECT;
 
-    HRESULT hr = m_proxy->SetPriority(prio);
-    if (unlikely(FAILED(hr)))
-      return hr;
+    m_commonSurf->SetPriority(prio);
 
-    m_commonSurf->GetD3D9Surface()->SetPriority(prio);
+    m_commonSurf->RefreshD3DDevice();
+    // Defer setting the priority until we have a D3D9 texture
+    if (unlikely(!m_commonSurf->IsInitialized()))
+      return DD_OK;
+
+    if (m_commonSurf->GetD3D9Texture() != nullptr) {
+      m_commonSurf->GetD3D9Texture()->SetPriority(prio);
+    } else if (m_commonSurf->GetD3D9CubeTexture() != nullptr) {
+      m_commonSurf->GetD3D9CubeTexture()->SetPriority(prio);
+    } else {
+      return DDERR_INVALIDOBJECT;
+    }
 
     return DD_OK;
   }
 
   HRESULT STDMETHODCALLTYPE DDraw7Surface::GetPriority(LPDWORD prio) {
-    m_commonSurf->RefreshD3D9Device();
-
-    if (unlikely(!m_commonSurf->IsInitialized()))
-      return m_proxy->GetPriority(prio);
-
     if (unlikely(prio == nullptr))
       return DDERR_INVALIDPARAMS;
 
     if (unlikely(!m_commonSurf->IsManaged()))
       return DDERR_INVALIDOBJECT;
 
-    *prio = m_commonSurf->GetD3D9Surface()->GetPriority();
+    *prio = m_commonSurf->GetPriority();
 
     return DD_OK;
   }
 
   HRESULT STDMETHODCALLTYPE DDraw7Surface::SetLOD(DWORD lod) {
-    m_commonSurf->RefreshD3D9Device();
-
-    if (unlikely(!m_commonSurf->IsInitialized()))
-      return m_proxy->SetLOD(lod);
-
+    // Docs: "This method succeeds only on managed textures."
     if (unlikely(!m_commonSurf->IsManaged()))
       return DDERR_INVALIDOBJECT;
 
-    HRESULT hr = m_proxy->SetLOD(lod);
-    if (unlikely(FAILED(hr)))
-      return hr;
+    m_commonSurf->SetLOD(lod);
 
+    m_commonSurf->RefreshD3DDevice();
+    // Defer setting the LOD until we have a D3D9 texture
+    if (unlikely(!m_commonSurf->IsInitialized()))
+      return DD_OK;
+
+    // Docs: "This method succeeds only on managed textures."
     if (m_commonSurf->GetD3D9Texture() != nullptr) {
       m_commonSurf->GetD3D9Texture()->SetLOD(lod);
     } else if (m_commonSurf->GetD3D9CubeTexture() != nullptr) {
       m_commonSurf->GetD3D9CubeTexture()->SetLOD(lod);
     } else {
-      Logger::warn("DDraw7Surface::SetLOD: Failed to set D3D9 LOD");
       return DDERR_INVALIDOBJECT;
     }
 
@@ -1077,35 +1110,22 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw7Surface::GetLOD(LPDWORD lod) {
-    m_commonSurf->RefreshD3D9Device();
-
-    if (unlikely(!m_commonSurf->IsInitialized()))
-      return m_proxy->GetLOD(lod);
-
     if (unlikely(lod == nullptr))
       return DDERR_INVALIDPARAMS;
 
     if (unlikely(!m_commonSurf->IsManaged()))
       return DDERR_INVALIDOBJECT;
 
-    if (likely(m_commonSurf->GetD3D9Texture() != nullptr)) {
-      *lod = m_commonSurf->GetD3D9Texture()->GetLOD();
-    } else if (m_commonSurf->GetD3D9CubeTexture() != nullptr) {
-      *lod = m_commonSurf->GetD3D9CubeTexture()->GetLOD();
-    } else {
-      Logger::warn("DDraw7Surface::GetLOD: Failed to get D3D9 LOD");
-      return DDERR_INVALIDOBJECT;
-    }
+    *lod = m_commonSurf->GetLOD();
 
     return DD_OK;
   }
 
   HRESULT DDraw7Surface::InitializeD3D9RenderTarget() {
-    // Currently ignores all P8 surfaces
-    if (unlikely(m_commonSurf->SkipD3D9Operations()))
+    if (unlikely(m_commonSurf->IsPalettedFormat()))
       return DD_OK;
 
-    m_commonSurf->RefreshD3D9Device();
+    m_commonSurf->RefreshD3DDevice();
 
     if (unlikely(!m_commonSurf->IsInitialized())) {
       HRESULT hr = m_commonSurf->InitializeD3D9(true);
@@ -1124,7 +1144,7 @@ namespace dxvk {
   }
 
   HRESULT DDraw7Surface::InitializeD3D9DepthStencil() {
-    m_commonSurf->RefreshD3D9Device();
+    m_commonSurf->RefreshD3DDevice();
 
     if (unlikely(!m_commonSurf->IsInitialized())) {
       HRESULT hr = m_commonSurf->InitializeD3D9(false);
@@ -1140,8 +1160,7 @@ namespace dxvk {
   }
 
   HRESULT DDraw7Surface::InitializeOrUploadD3D9() {
-    // Currently ignores all P8 surfaces
-    if (unlikely(m_commonSurf->SkipD3D9Operations()))
+    if (unlikely(m_commonSurf->IsPalettedFormat()))
       return DD_OK;
 
     d3d9::IDirect3DDevice9* d3d9Device = m_commonSurf->GetRefreshedD3D9Device();
@@ -1173,32 +1192,39 @@ namespace dxvk {
     // use, simply skip changing assigned surface devices during downloads. This is essentially
     // a hack, which by some miracle works well enough in some cases, though may explode in others.
     if (likely(!m_commonIntf->GetOptions()->deviceResourceSharing))
-      m_commonSurf->RefreshD3D9Device();
+      m_commonSurf->RefreshD3DDevice();
 
     // TODO: We are technically ignoring mip maps as is, though that will probably never be an issue
     if (m_commonSurf->IsD3D9SurfaceDirty() && m_commonSurf->IsInitialized()) {
       //Logger::debug(str::format("DDraw7Surface::DownloadSurfaceData: Downloading nr. [[7-", std::hex, this, "]]"));
-      BlitToDDrawSurface<IDirectDrawSurface7, DDSURFACEDESC2>(GetShadowOrProxied(), m_commonSurf->GetD3D9Surface(),
+      BlitToDDrawSurface<IDirectDrawSurface7, DDSURFACEDESC2>(GetProxiedOrShadow(), m_commonSurf->GetD3D9Surface(),
                                                               m_commonSurf->IsDXTFormat());
       m_commonSurf->UnDirtyD3D9Surface();
     }
   }
 
   inline void DDraw7Surface::InitializeAndAttachCubeFace(
-        IDirectDrawSurface7* surf,
-        d3d9::IDirect3DCubeTexture9* cubeTex9,
-        d3d9::D3DCUBEMAP_FACES face) {
+        IDirectDrawSurface7* surface,
+        d3d9::IDirect3DCubeTexture9* cubeTex9) {
     Com<DDraw7Surface> face7;
 
-    Com<IDirectDrawSurface7> faceProxied = surf;
+    Com<IDirectDrawSurface7> faceProxied = surface;
+    // Release the refcount which was added during proxied callback enumeration
+    surface->Release();
     try {
-      face7 = new DDraw7Surface(nullptr, std::move(faceProxied), m_parent, this, false);
+      face7 = new DDraw7Surface(nullptr, std::move(faceProxied),
+                                m_commonIntf->GetDD7Interface(), this, false);
     } catch (const DxvkError& e) {
       Logger::err(e.message());
       Logger::err("InitializeAndAttachCubeFace: Failed to create wrapped cube face surface");
     }
 
     if (likely(face7 != nullptr)) {
+      DDSURFACEDESC2 desc;
+      desc.dwSize = sizeof(DDSURFACEDESC2);
+      surface->GetSurfaceDesc(&desc);
+      const d3d9::D3DCUBEMAP_FACES face = GetCubemapFace(&desc);
+
       Com<d3d9::IDirect3DSurface9> face9;
       cubeTex9->GetCubeMapSurface(face, 0, &face9);
       face7->GetCommonSurface()->SetD3D9Surface(std::move(face9));
@@ -1216,34 +1242,30 @@ namespace dxvk {
     if (unlikely(cubeMapAttachedSurfaces.positiveX != nullptr))
       Logger::warn("DDraw7Surface::InitializeAllCubeMapSurfaces: Non-null positive X cube map face");
 
-    m_cubeMapSurfaces[0] = m_proxy.ptr();
+    m_cubeTexSurfaces[0] = m_proxy.ptr();
 
+    d3d9::IDirect3DCubeTexture9* cubeTex9 = m_commonSurf->GetD3D9CubeTexture();
     // We can't know in advance which faces have been generated,
     // so check them one by one, initialize and bind as needed
-    if (cubeMapAttachedSurfaces.negativeX != nullptr) {
-      m_cubeMapSurfaces[1] = cubeMapAttachedSurfaces.negativeX;
-      InitializeAndAttachCubeFace(cubeMapAttachedSurfaces.negativeX, m_commonSurf->GetD3D9CubeTexture(),
-                                  d3d9::D3DCUBEMAP_FACE_NEGATIVE_X);
+    if (likely(cubeMapAttachedSurfaces.negativeX != nullptr)) {
+      m_cubeTexSurfaces[1] = cubeMapAttachedSurfaces.negativeX;
+      InitializeAndAttachCubeFace(cubeMapAttachedSurfaces.negativeX, cubeTex9);
     }
-    if (cubeMapAttachedSurfaces.positiveY != nullptr) {
-      m_cubeMapSurfaces[2] = cubeMapAttachedSurfaces.positiveY;
-      InitializeAndAttachCubeFace(cubeMapAttachedSurfaces.positiveY, m_commonSurf->GetD3D9CubeTexture(),
-                                  d3d9::D3DCUBEMAP_FACE_POSITIVE_Y);
+    if (likely(cubeMapAttachedSurfaces.positiveY != nullptr)) {
+      m_cubeTexSurfaces[2] = cubeMapAttachedSurfaces.positiveY;
+      InitializeAndAttachCubeFace(cubeMapAttachedSurfaces.positiveY, cubeTex9);
     }
-    if (cubeMapAttachedSurfaces.negativeY != nullptr) {
-      m_cubeMapSurfaces[3] = cubeMapAttachedSurfaces.negativeY;
-      InitializeAndAttachCubeFace(cubeMapAttachedSurfaces.negativeY, m_commonSurf->GetD3D9CubeTexture(),
-                                  d3d9::D3DCUBEMAP_FACE_NEGATIVE_Y);
+    if (likely(cubeMapAttachedSurfaces.negativeY != nullptr)) {
+      m_cubeTexSurfaces[3] = cubeMapAttachedSurfaces.negativeY;
+      InitializeAndAttachCubeFace(cubeMapAttachedSurfaces.negativeY, cubeTex9);
     }
-    if (cubeMapAttachedSurfaces.positiveZ != nullptr) {
-      m_cubeMapSurfaces[4] = cubeMapAttachedSurfaces.positiveZ;
-      InitializeAndAttachCubeFace(cubeMapAttachedSurfaces.positiveZ, m_commonSurf->GetD3D9CubeTexture(),
-                                  d3d9::D3DCUBEMAP_FACE_POSITIVE_Z);
+    if (likely(cubeMapAttachedSurfaces.positiveZ != nullptr)) {
+      m_cubeTexSurfaces[4] = cubeMapAttachedSurfaces.positiveZ;
+      InitializeAndAttachCubeFace(cubeMapAttachedSurfaces.positiveZ, cubeTex9);
     }
-    if (cubeMapAttachedSurfaces.negativeZ != nullptr) {
-      m_cubeMapSurfaces[5] = cubeMapAttachedSurfaces.negativeZ;
-      InitializeAndAttachCubeFace(cubeMapAttachedSurfaces.negativeZ, m_commonSurf->GetD3D9CubeTexture(),
-                                  d3d9::D3DCUBEMAP_FACE_NEGATIVE_Z);
+    if (likely(cubeMapAttachedSurfaces.negativeZ != nullptr)) {
+      m_cubeTexSurfaces[5] = cubeMapAttachedSurfaces.negativeZ;
+      InitializeAndAttachCubeFace(cubeMapAttachedSurfaces.negativeZ, cubeTex9);
     }
   }
 
@@ -1254,32 +1276,24 @@ namespace dxvk {
 
     //Logger::debug(str::format("DDraw7Surface::UploadSurfaceData: Uploading nr. [[7-", std::hex, this, "]]"));
 
-    const D3D9SurfaceType d3d9SurfaceType = m_commonSurf->GetD3D9SurfaceType();
+    const D3D9SurfaceType surfaceType9 = m_commonSurf->GetD3D9SurfaceType();
 
-    switch (d3d9SurfaceType) {
+    switch (surfaceType9) {
       case D3D9SurfaceType::CubeTexture: {
         // In theory we won't know which faces have been generated,
         // so check them one by one, and upload as needed
         const uint32_t mipCount    = m_commonSurf->GetMipCount();
         const bool     isDXTFormat = m_commonSurf->IsDXTFormat();
-        if (likely(m_cubeMapSurfaces[0] != nullptr)) {
-          BlitToD3D9CubeMap(m_commonSurf->GetD3D9CubeTexture(), m_cubeMapSurfaces[0], mipCount, isDXTFormat);
+
+        d3d9::IDirect3DCubeTexture9* cubeTex9 = m_commonSurf->GetD3D9CubeTexture();
+
+        for (auto& cubeTexSurface : m_cubeTexSurfaces) {
+          if (likely(cubeTexSurface != nullptr)) {
+            BlitToD3D9CubeTexture<IDirectDrawSurface7, DDSURFACEDESC2>(cubeTex9, cubeTexSurface,
+                                                                       mipCount, isDXTFormat);
+          }
         }
-        if (likely(m_cubeMapSurfaces[1] != nullptr)) {
-          BlitToD3D9CubeMap(m_commonSurf->GetD3D9CubeTexture(), m_cubeMapSurfaces[1], mipCount, isDXTFormat);
-        }
-        if (likely(m_cubeMapSurfaces[2] != nullptr)) {
-          BlitToD3D9CubeMap(m_commonSurf->GetD3D9CubeTexture(), m_cubeMapSurfaces[2], mipCount, isDXTFormat);
-        }
-        if (likely(m_cubeMapSurfaces[3] != nullptr)) {
-          BlitToD3D9CubeMap(m_commonSurf->GetD3D9CubeTexture(), m_cubeMapSurfaces[3], mipCount, isDXTFormat);
-        }
-        if (likely(m_cubeMapSurfaces[4] != nullptr)) {
-          BlitToD3D9CubeMap(m_commonSurf->GetD3D9CubeTexture(), m_cubeMapSurfaces[4], mipCount, isDXTFormat);
-        }
-        if (likely(m_cubeMapSurfaces[5] != nullptr)) {
-          BlitToD3D9CubeMap(m_commonSurf->GetD3D9CubeTexture(), m_cubeMapSurfaces[5], mipCount, isDXTFormat);
-        }
+
         break;
       }
       case D3D9SurfaceType::Texture:
@@ -1287,7 +1301,7 @@ namespace dxvk {
                                                                m_commonSurf->GetMipCount(), m_commonSurf->IsDXTFormat());
         break;
       default:
-        BlitToD3D9Surface<IDirectDrawSurface7, DDSURFACEDESC2>(m_commonSurf->GetD3D9Surface(), GetShadowOrProxied(),
+        BlitToD3D9Surface<IDirectDrawSurface7, DDSURFACEDESC2>(m_commonSurf->GetD3D9Surface(), GetProxiedOrShadow(),
                                                                m_commonSurf->IsDXTFormat());
         break;
     }

@@ -7,7 +7,6 @@
 
 namespace dxvk {
 
-  class DDrawCommonInterface;
   class D3DCommonDevice;
 
   class D3DCommonBuffer : public ComObjectClamp<IUnknown> {
@@ -22,10 +21,7 @@ namespace dxvk {
 
     ~D3DCommonBuffer();
 
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) {
-      *ppvObject = this;
-      return S_OK;
-    }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
 
     HRESULT InitializeD3D9();
 
@@ -70,7 +66,7 @@ namespace dxvk {
     // Cops 2170: The Power of Law relies on us not discarding on any write only lock
     // to render geometry, and does not mark the affected buffers with D3DVBCAPS_WRITEONLY
     bool GetLegacyDiscard(DWORD flags) const {
-      return m_legacyDiscard || (m_commonIntf->GetOptions()->forceLegacyDiscard && (flags & DDLOCK_WRITEONLY));
+      return m_legacyDiscard || (m_commonIntf->GetOptions()->forceLegacyBuffers && (flags & DDLOCK_WRITEONLY));
     }
 
     void MarkAsOptimized() {
@@ -90,10 +86,10 @@ namespace dxvk {
     D3DCommonDevice*                  m_commonD3DDevice = nullptr;
 
     D3DVERTEXBUFFERDESC               m_desc;
-    DWORD                             m_creationFlags   = 0;
+    DWORD                             m_creationFlags   = 0u;
 
-    DWORD                             m_stride          = 0;
-    DWORD                             m_size            = 0;
+    DWORD                             m_stride          = 0u;
+    DWORD                             m_size            = 0u;
 
     Com<d3d9::IDirect3DVertexBuffer9> m_vb9;
 

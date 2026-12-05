@@ -1,9 +1,9 @@
 #include "d3d3_interface.h"
 
 #include "d3d3_material.h"
-#include "d3d3_viewport.h"
 
 #include "../d3d_light.h"
+#include "../d3d_viewport.h"
 
 #include "../d3d5/d3d5_interface.h"
 #include "../d3d6/d3d6_interface.h"
@@ -19,18 +19,18 @@ namespace dxvk {
     : DDrawChildObject<IUnknown, IDirect3D>(pParent)
     , m_commonD3DIntf ( commonD3DIntf )
     , m_commonIntf ( commonIntf ) {
-    if (m_commonD3DIntf == nullptr)
-      m_commonD3DIntf = new D3DCommonInterface();
+    if (m_commonD3DIntf == nullptr) {
+      Com<d3d9::IDirect3D9> d3d9Intf = d3d9::Direct3DCreate9(D3D_SDK_VERSION);
+      if (unlikely(d3d9Intf == nullptr))
+        throw DxvkError("D3D3Interface: ERROR! Failed to create the D3D9 interface!");
 
-    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
-    // Retrieve and cache the base capabilities
-    m_desc = GetD3D3BaseCaps(d3dOptions);
+      // Get the bridge interface to D3D9
+      Com<IDxvkLegacyD3DInterfaceBridge> intfBridgeInst;
+      HRESULT hr = d3d9Intf->QueryInterface(__uuidof(IDxvkLegacyD3DInterfaceBridge), reinterpret_cast<void**>(&intfBridgeInst));
+      if (unlikely(FAILED(hr)))
+        throw DxvkError("D3D3Interface: ERROR! Failed to get D3D9 Bridge. d3d9.dll might not be DXVK!");
 
-    d3d9::IDirect3D9* d3d9Intf = m_commonD3DIntf->GetD3D9Interface();
-
-    // Get the bridge interface to D3D9
-    if (unlikely(FAILED(d3d9Intf->QueryInterface(__uuidof(IDxvkLegacyD3DInterfaceBridge), reinterpret_cast<void**>(&m_bridge))))) {
-      throw DxvkError("D3D3Interface: ERROR! Failed to get D3D9 Bridge. d3d9.dll might not be DXVK!");
+      m_commonD3DIntf = new D3DCommonInterface(std::move(d3d9Intf), std::move(intfBridgeInst));
     }
 
     m_commonD3DIntf->SetD3D3Interface(this);
@@ -38,7 +38,9 @@ namespace dxvk {
     // Don't enable D3D3 compatibility mode when coming from a higher interface
     if (likely(m_commonD3DIntf->GetD3D5Interface() == nullptr
             && m_commonD3DIntf->GetD3D6Interface() == nullptr)) {
-      m_bridge->SetD3DCompatibility(D3DCompatibility::D3D3);
+      IDxvkLegacyD3DInterfaceBridge* intfBridge = m_commonD3DIntf->GetD3D9InterfaceBridge();
+
+      intfBridge->SetD3DCompatibility(D3DCompatibility::D3D3);
     }
   }
 
@@ -91,8 +93,14 @@ namespace dxvk {
       if (likely(m_commonD3DIntf->GetD3D5Interface() != nullptr))
         return m_commonD3DIntf->GetD3D5Interface()->QueryInterface(riid, ppvObject);
 
-      m_d3d5Intf = new D3D5Interface(m_commonD3DIntf.ptr(), m_commonIntf, m_parent);
-      *ppvObject = m_d3d5Intf.ref();
+      try {
+        m_d3d5Intf = new D3D5Interface(m_commonD3DIntf.ptr(), m_commonIntf, m_parent);
+        *ppvObject = m_d3d5Intf.ref();
+      } catch (const DxvkError& e) {
+        Logger::err(e.message());
+        return DDERR_GENERIC;
+      }
+
       return S_OK;
     }
     // ... and Final Fantasy VIII queries for IDirect3D3, because why not...
@@ -100,20 +108,19 @@ namespace dxvk {
       if (likely(m_commonD3DIntf->GetD3D6Interface() != nullptr))
         return m_commonD3DIntf->GetD3D6Interface()->QueryInterface(riid, ppvObject);
 
-      // We don't have a proxied object on D3D3Interface, so use the parent
-      // DDraw interface to get a proxied object for the queried D3D6Interface
-      Com<IDirect3D3> ppvProxyObject;
-      HRESULT hr = m_parent->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
-      if (unlikely(FAILED(hr)))
-        return hr;
+      try {
+        m_d3d6Intf = new D3D6Interface(m_commonD3DIntf.ptr(), m_commonIntf, m_parent);
+        *ppvObject = m_d3d6Intf.ref();
+      } catch (const DxvkError& e) {
+        Logger::err(e.message());
+        return DDERR_GENERIC;
+      }
 
-      m_d3d6Intf = new D3D6Interface(m_commonD3DIntf.ptr(), m_commonIntf, std::move(ppvProxyObject), m_parent);
-      *ppvObject = m_d3d6Intf.ref();
       return S_OK;
     }
 
-    if (likely(riid == __uuidof(IUnknown) ||
-               riid == __uuidof(IDirect3D))) {
+    if (likely(riid == __uuidof(IUnknown)
+            || riid == __uuidof(IDirect3D))) {
       *ppvObject = ref(this);
       return S_OK;
     }
@@ -143,109 +150,99 @@ namespace dxvk {
 
     HRESULT hr;
 
+    // Tests have shown all returned variables and structs are expected
+    // to remain valid even after the enumeration completes. Moreover,
+    // some applications may choose to overwrite various elements in place,
+    // such as the device name/description, and reuse those strings.
+
     // RAMP device (monochrome), this is expected to be exposed
-    GUID guidRAMP = IID_IDirect3DRampDevice;
-    // The caps of a RAMP device are mostly identical to an RGB device
-    D3DDEVICEDESC3 desc3RAMP_HAL = m_desc;
-    ApplyD3D3DeviceCaps(&desc3RAMP_HAL, guidRAMP);
-    D3DDEVICEDESC3 desc3RAMP_HEL = m_desc;
-    ApplyD3D3DeviceCaps(&desc3RAMP_HEL, guidRAMP);
-    D3DDEVICEDESC descRAMP_HAL = { };
-    D3DDEVICEDESC descRAMP_HEL = { };
-    desc3RAMP_HAL.dwFlags = 0;
-    desc3RAMP_HAL.dcmColorModel = 0;
-    // RAMP devices use a monochrome color model
-    desc3RAMP_HEL.dcmColorModel = D3DCOLOR_MONO;
-    // Some applications apparently care about HAL texture caps
-    desc3RAMP_HAL.dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                             & ~D3DPTEXTURECAPS_POW2
-                                             & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-    desc3RAMP_HAL.dpcTriCaps.dwTextureCaps  &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                             & ~D3DPTEXTURECAPS_POW2
-                                             & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-    memcpy(&descRAMP_HAL, &desc3RAMP_HAL, sizeof(D3DDEVICEDESC3));
-    memcpy(&descRAMP_HEL, &desc3RAMP_HEL, sizeof(D3DDEVICEDESC3));
+    static GUID deviceGuidRAMP;
+    static char deviceDescRAMP[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static char deviceNameRAMP[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static D3DDEVICEDESC descDeviceRAMP_HAL;
+    static D3DDEVICEDESC descDeviceRAMP_HEL;
+
+    D3DDEVICEDESC3 desc3RAMP_HAL = GetD3D3BaseCaps(d3dOptions);
+    ApplyD3D3DeviceCaps(&desc3RAMP_HAL, IID_IDirect3DRampDevice, true);
+    D3DDEVICEDESC3 desc3RAMP_HEL = GetD3D3BaseCaps(d3dOptions);
+    ApplyD3D3DeviceCaps(&desc3RAMP_HEL, IID_IDirect3DRampDevice, false);
+
+    deviceGuidRAMP = IID_IDirect3DRampDevice;
     if (likely(!d3dOptions->legacyDeviceNames)) {
-      static char deviceDescRAMP[100] = "D3VK Ramp";
-      static char deviceNameRAMP[100] = "D3VK Ramp";
-      hr = lpEnumDevicesCallback(&guidRAMP, &deviceDescRAMP[0], &deviceNameRAMP[0],
-                                 &descRAMP_HAL, &descRAMP_HEL, lpUserArg);
+      CopyToStringArrayAndPad(deviceDescRAMP, "D3VK Ramp");
+      CopyToStringArrayAndPad(deviceNameRAMP, "D3VK Ramp");
+
     } else {
-      static char legacyDeviceDescRAMP[100] = "Ramp Emulation";
-      static char legacyDeviceNameRAMP[100] = "Ramp Emulation";
-      hr = lpEnumDevicesCallback(&guidRAMP, &legacyDeviceDescRAMP[0], &legacyDeviceNameRAMP[0],
-                                 &descRAMP_HAL, &descRAMP_HEL, lpUserArg);
+      CopyToStringArrayAndPad(deviceDescRAMP, "Ramp Emulation");
+      CopyToStringArrayAndPad(deviceNameRAMP, "Ramp Emulation");
     }
+    memset(&descDeviceRAMP_HAL, 0, sizeof(D3DDEVICEDESC));
+    memset(&descDeviceRAMP_HEL, 0, sizeof(D3DDEVICEDESC));
+    memcpy(&descDeviceRAMP_HAL, &desc3RAMP_HAL, sizeof(D3DDEVICEDESC3));
+    memcpy(&descDeviceRAMP_HEL, &desc3RAMP_HEL, sizeof(D3DDEVICEDESC3));
+
+    hr = lpEnumDevicesCallback(&deviceGuidRAMP, &deviceDescRAMP[0], &deviceNameRAMP[0],
+                               &descDeviceRAMP_HAL, &descDeviceRAMP_HEL, lpUserArg);
     if (hr != D3DENUMRET_OK)
       return D3D_OK;
 
     // Software emulation, this is expected to be exposed
-    GUID guidRGB = IID_IDirect3DRGBDevice;
-    D3DDEVICEDESC3 desc3RGB_HAL = m_desc;
-    ApplyD3D3DeviceCaps(&desc3RGB_HAL, guidRGB);
-    D3DDEVICEDESC3 desc3RGB_HEL = m_desc;
-    ApplyD3D3DeviceCaps(&desc3RGB_HEL, guidRGB);
-    D3DDEVICEDESC descRGB_HAL = { };
-    D3DDEVICEDESC descRGB_HEL = { };
-    desc3RGB_HAL.dwFlags = 0;
-    desc3RGB_HAL.dcmColorModel = 0;
-    // Some applications apparently care about HAL texture caps
-    desc3RGB_HAL.dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                            & ~D3DPTEXTURECAPS_POW2
-                                            & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-    desc3RGB_HAL.dpcTriCaps.dwTextureCaps  &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                            & ~D3DPTEXTURECAPS_POW2
-                                            & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-    memcpy(&descRGB_HAL, &desc3RGB_HAL, sizeof(D3DDEVICEDESC3));
-    memcpy(&descRGB_HEL, &desc3RGB_HEL, sizeof(D3DDEVICEDESC3));
+    static GUID deviceGuidRGB;
+    static char deviceDescRGB[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static char deviceNameRGB[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static D3DDEVICEDESC descDeviceRGB_HAL;
+    static D3DDEVICEDESC descDeviceRGB_HEL;
 
+    D3DDEVICEDESC3 desc3RGB_HAL = GetD3D3BaseCaps(d3dOptions);
+    ApplyD3D3DeviceCaps(&desc3RGB_HAL, IID_IDirect3DRGBDevice, true);
+    D3DDEVICEDESC3 desc3RGB_HEL = GetD3D3BaseCaps(d3dOptions);
+    ApplyD3D3DeviceCaps(&desc3RGB_HEL, IID_IDirect3DRGBDevice, false);
+
+    deviceGuidRGB = IID_IDirect3DRGBDevice;
     if (likely(!d3dOptions->legacyDeviceNames)) {
-      static char deviceDescRGB[100] = "D3VK RGB";
-      static char deviceNameRGB[100] = "D3VK RGB";
-      hr = lpEnumDevicesCallback(&guidRGB, &deviceDescRGB[0], &deviceNameRGB[0],
-                                 &descRGB_HAL, &descRGB_HEL, lpUserArg);
+      CopyToStringArrayAndPad(deviceDescRGB, "D3VK RGB");
+      CopyToStringArrayAndPad(deviceNameRGB, "D3VK RGB");
     } else {
-      static char legacyDeviceDescRGB[100] = "RGB Emulation";
-      static char legacyDeviceNameRGB[100] = "RGB Emulation";
-      hr = lpEnumDevicesCallback(&guidRGB, &legacyDeviceDescRGB[0], &legacyDeviceNameRGB[0],
-                                 &descRGB_HAL, &descRGB_HEL, lpUserArg);
+      CopyToStringArrayAndPad(deviceDescRGB, "RGB Emulation");
+      CopyToStringArrayAndPad(deviceNameRGB, "RGB Emulation");
     }
+    memset(&descDeviceRGB_HAL, 0, sizeof(D3DDEVICEDESC));
+    memset(&descDeviceRGB_HEL, 0, sizeof(D3DDEVICEDESC));
+    memcpy(&descDeviceRGB_HAL, &desc3RGB_HAL, sizeof(D3DDEVICEDESC3));
+    memcpy(&descDeviceRGB_HEL, &desc3RGB_HEL, sizeof(D3DDEVICEDESC3));
+
+    hr = lpEnumDevicesCallback(&deviceGuidRGB, &deviceDescRGB[0], &deviceNameRGB[0],
+                               &descDeviceRGB_HAL, &descDeviceRGB_HEL, lpUserArg);
     if (hr != D3DENUMRET_OK)
       return D3D_OK;
 
     // Hardware acceleration
-    GUID guidHAL = IID_IDirect3DHALDevice;
-    D3DDEVICEDESC3 desc3HAL_HAL = m_desc;
-    ApplyD3D3DeviceCaps(&desc3HAL_HAL, guidHAL);
-    D3DDEVICEDESC3 desc3HAL_HEL = m_desc;
-    ApplyD3D3DeviceCaps(&desc3HAL_HEL, guidHAL);
-    D3DDEVICEDESC descHAL_HAL = { };
-    D3DDEVICEDESC descHAL_HEL = { };
-    desc3HAL_HEL.dcmColorModel = 0;
-    // Some applications apparently care about HEL texture caps
-    desc3HAL_HEL.dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                            & ~D3DPTEXTURECAPS_POW2
-                                            & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-    desc3HAL_HEL.dpcTriCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                           & ~D3DPTEXTURECAPS_POW2
-                                           & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-    desc3HAL_HEL.dwDevCaps &= ~D3DDEVCAPS_HWTRANSFORMANDLIGHT
-                            & ~D3DDEVCAPS_DRAWPRIMITIVES2
-                            & ~D3DDEVCAPS_DRAWPRIMITIVES2EX;
-    memcpy(&descHAL_HAL, &desc3HAL_HAL, sizeof(D3DDEVICEDESC3));
-    memcpy(&descHAL_HEL, &desc3HAL_HEL, sizeof(D3DDEVICEDESC3));
+    static GUID deviceGuidHAL;
+    static char deviceDescHAL[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static char deviceNameHAL[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static D3DDEVICEDESC descDeviceHAL_HAL;
+    static D3DDEVICEDESC descDeviceHAL_HEL;
 
+    D3DDEVICEDESC3 desc3HAL_HAL = GetD3D3BaseCaps(d3dOptions);
+    ApplyD3D3DeviceCaps(&desc3HAL_HAL, IID_IDirect3DHALDevice, true);
+    D3DDEVICEDESC3 desc3HAL_HEL = GetD3D3BaseCaps(d3dOptions);
+    ApplyD3D3DeviceCaps(&desc3HAL_HEL, IID_IDirect3DHALDevice, false);
+
+    deviceGuidHAL = IID_IDirect3DHALDevice;
     if (likely(!d3dOptions->legacyDeviceNames)) {
-      static char deviceDescHAL[100] = "D3VK HAL";
-      static char deviceNameHAL[100] = "D3VK HAL";
-      hr = lpEnumDevicesCallback(&guidHAL, &deviceDescHAL[0], &deviceNameHAL[0],
-                                 &descHAL_HAL, &descHAL_HEL, lpUserArg);
+      CopyToStringArrayAndPad(deviceDescHAL, "D3VK HAL");
+      CopyToStringArrayAndPad(deviceNameHAL, "D3VK HAL");
     } else {
-      static char legacyDeviceDescHAL[100] = "Direct3D HAL";
-      static char legacyDeviceNameHAL[100] = "Direct3D HAL";
-      hr = lpEnumDevicesCallback(&guidHAL, &legacyDeviceDescHAL[0], &legacyDeviceNameHAL[0],
-                                 &descHAL_HAL, &descHAL_HEL, lpUserArg);
+      CopyToStringArrayAndPad(deviceDescHAL, "Direct3D HAL");
+      CopyToStringArrayAndPad(deviceNameHAL, "Direct3D HAL");
     }
+    memset(&descDeviceHAL_HAL, 0, sizeof(D3DDEVICEDESC));
+    memset(&descDeviceHAL_HEL, 0, sizeof(D3DDEVICEDESC));
+    memcpy(&descDeviceHAL_HAL, &desc3HAL_HAL, sizeof(D3DDEVICEDESC3));
+    memcpy(&descDeviceHAL_HEL, &desc3HAL_HEL, sizeof(D3DDEVICEDESC3));
+
+    hr = lpEnumDevicesCallback(&deviceGuidHAL, &deviceDescHAL[0], &deviceNameHAL[0],
+                               &descDeviceHAL_HAL, &descDeviceHAL_HEL, lpUserArg);
     if (hr != D3DENUMRET_OK)
       return D3D_OK;
 
@@ -277,7 +274,7 @@ namespace dxvk {
   HRESULT STDMETHODCALLTYPE D3D3Interface::CreateViewport(LPDIRECT3DVIEWPORT *lplpD3DViewport, IUnknown *pUnkOuter) {
     InitReturnPtr(lplpD3DViewport);
 
-    *lplpD3DViewport = ref(new D3D3Viewport(nullptr, this));
+    *lplpD3DViewport = ref(new D3DViewport(this));
 
     return D3D_OK;
   }
@@ -292,37 +289,19 @@ namespace dxvk {
     if (unlikely(!IsValidFindDeviceResultSize(lpD3DFDR->dwSize)))
       return DDERR_INVALIDPARAMS;
 
+    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+
     // Software emulation, this is expected to be exposed
-    D3DDEVICEDESC3 descRGB_HAL = m_desc;
-    ApplyD3D3DeviceCaps(&descRGB_HAL, IID_IDirect3DRGBDevice);
-    D3DDEVICEDESC3 descRGB_HEL = m_desc;
-    ApplyD3D3DeviceCaps(&descRGB_HEL, IID_IDirect3DRGBDevice);
-    descRGB_HAL.dwFlags = 0;
-    descRGB_HAL.dcmColorModel = 0;
-    // Some applications apparently care about HAL texture caps
-    descRGB_HAL.dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                           & ~D3DPTEXTURECAPS_POW2
-                                           & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-    descRGB_HAL.dpcTriCaps.dwTextureCaps  &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                           & ~D3DPTEXTURECAPS_POW2
-                                           & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+    D3DDEVICEDESC3 descRGB_HAL = GetD3D3BaseCaps(d3dOptions);
+    ApplyD3D3DeviceCaps(&descRGB_HAL, IID_IDirect3DRGBDevice, true);
+    D3DDEVICEDESC3 descRGB_HEL = GetD3D3BaseCaps(d3dOptions);
+    ApplyD3D3DeviceCaps(&descRGB_HEL, IID_IDirect3DRGBDevice, false);
 
     // Hardware acceleration
-    D3DDEVICEDESC3 descHAL_HAL = m_desc;
-    ApplyD3D3DeviceCaps(&descHAL_HAL, IID_IDirect3DHALDevice);
-    D3DDEVICEDESC3 descHAL_HEL = m_desc;
-    ApplyD3D3DeviceCaps(&descHAL_HEL, IID_IDirect3DHALDevice);
-    descHAL_HEL.dcmColorModel = 0;
-    // Some applications apparently care about HEL texture caps
-    descHAL_HEL.dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                           & ~D3DPTEXTURECAPS_POW2
-                                           & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-    descHAL_HEL.dpcTriCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                          & ~D3DPTEXTURECAPS_POW2
-                                          & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-    descHAL_HEL.dwDevCaps &= ~D3DDEVCAPS_HWTRANSFORMANDLIGHT
-                           & ~D3DDEVCAPS_DRAWPRIMITIVES2
-                           & ~D3DDEVCAPS_DRAWPRIMITIVES2EX;
+    D3DDEVICEDESC3 descHAL_HAL = GetD3D3BaseCaps(d3dOptions);
+    ApplyD3D3DeviceCaps(&descHAL_HAL, IID_IDirect3DHALDevice, true);
+    D3DDEVICEDESC3 descHAL_HEL = GetD3D3BaseCaps(d3dOptions);
+    ApplyD3D3DeviceCaps(&descHAL_HEL, IID_IDirect3DHALDevice, false);
 
     D3DFINDDEVICERESULT3 lpD3DFRD3 = { };
     lpD3DFRD3.dwSize = sizeof(D3DFINDDEVICERESULT3);
@@ -364,7 +343,7 @@ namespace dxvk {
       lpD3DFRD3.ddSwDesc = descHAL_HEL;
 
       memcpy(lpD3DFDR, &lpD3DFRD3, sizeof(D3DFINDDEVICERESULT3));
-    } else if (lpD3DFDS->dwFlags == 0) {
+    } else if (lpD3DFDS->dwFlags == 0u) {
       lpD3DFRD3.guid = IID_IDirect3DHALDevice;
       lpD3DFRD3.ddHwDesc = descHAL_HAL;
       lpD3DFRD3.ddSwDesc = descHAL_HEL;

@@ -85,12 +85,6 @@ interface DECLSPEC_UUID("B0AB3B61-33D7-11D1-A981-00C04FD7B174") IDirect3DViewpor
 #undef DIRECT3D_VERSION
 #undef D3D_SDK_VERSION
 
-#undef D3DCS_ALL            // parentheses added in D3D9
-#undef D3DFVF_POSITION_MASK // changed from 0x00E to 0x400E in D3D9
-#undef D3DFVF_RESERVED2     // reduced from 4 to 2 in DX9
-
-#undef D3DSP_REGNUM_MASK    // changed from 0x00000FFF to 0x000007FF in D3D9
-
 
 #if defined(__MINGW32__) || defined(__GNUC__)
 
@@ -161,9 +155,9 @@ __CRT_UUID_DECL(d3d9::IDirect3DDevice9Ex,          0xB18B10CE, 0x2649, 0x405A, 0
   #define DLLEXPORT
 #endif
 
-// Don't use any SSE2 specific paths when compiling for ARM(64)
-#if !defined(_ARM_) && !defined(_M_ARM)
-  #define DXVK_SWVP_SSE2 TRUE
+// Don't use SSE2 specific paths when compiling for non x86(-64) architectures
+#if defined(__i386__) || defined(__x86_64__) || defined(_M_IX86) || defined(_M_X64)
+  #define DXVK_SWVP_SSE2
 #endif
 
 
@@ -174,18 +168,20 @@ __CRT_UUID_DECL(d3d9::IDirect3DDevice9Ex,          0xB18B10CE, 0x2649, 0x405A, 0
 #include "../util/log/log.h"
 #include "../util/log/log_debug.h"
 
-#include "../util/sync/sync_recursive.h"
-
 #include "../util/util_error.h"
 #include "../util/util_likely.h"
 #include "../util/util_string.h"
 
 
-// redefine needed D3D macros
+// Redefined in D3D9, but we need the D3D8 and earlier value
 #undef  D3DFVF_POSITION_MASK
-#define D3DFVF_POSITION_MASK 0x00E
+#define D3DFVF_POSITION_MASK       0x00E
 
-// defined in MinGW headers, but not in MSVC headers...
+// Defined in MinGW headers, but not in MSVC headers...
+#ifndef DDSGR_CALIBRATE
+#define DDSGR_CALIBRATE            0x00000001
+#endif
+
 #ifndef D3DLIGHTCAPS_PARALLELPOINT
 #define D3DLIGHTCAPS_PARALLELPOINT 0x00000008
 #endif
@@ -200,6 +196,10 @@ __CRT_UUID_DECL(d3d9::IDirect3DDevice9Ex,          0xB18B10CE, 0x2649, 0x405A, 0
 
 // This render state got moved in D3D6 from 42 to 27 (replacing D3DRENDERSTATE_BLENDENABLE)
 #define D3DRENDERSTATE_ALPHABLENDENABLE_OLD D3DRENDERSTATETYPE(42)
+
+// Defined in D3D8/9 with a value of 512, but most likely
+// used in a more restrictive capacity in D3D7 and earlier
+#define MAX_ENUM_DEVICES_IDENTIFIER_STRING  64
 
 // D3DDEVICEDESC actually has 3 versions, one used in D3D2/3,
 // another in D3D5, and the last in D3D6. Headers only typically
@@ -267,23 +267,18 @@ typedef struct _D3DFindDeviceResult3
 namespace dxvk {
 
   // Some applications use CLSIDs as an entry point with DllGetClassObject and IClassFactory
-  static constexpr IID CLSID_DirectDraw           = { 0xD7B70EE0, 0x4340, 0x11CF, {0xB0, 0x63, 0x00, 0x20, 0xAF, 0xC2, 0xCD, 0x35} };
-  static constexpr IID CLSID_DirectDraw7          = { 0x3C305196, 0x50DB, 0x11D3, {0x9C, 0xFE, 0x00, 0xC0, 0x4F, 0xD9, 0x30, 0xC5} };
-  static constexpr IID CLSID_DirectDrawClipper    = { 0x593817A0, 0x7DB3, 0x11CF, {0xA2, 0xDE, 0x00, 0xAA, 0x00, 0xB9, 0x33, 0x56} };
+  static constexpr IID CLSID_DirectDraw          = { 0xD7B70EE0, 0x4340, 0x11CF, {0xB0, 0x63, 0x00, 0x20, 0xAF, 0xC2, 0xCD, 0x35} };
+  static constexpr IID CLSID_DirectDraw7         = { 0x3C305196, 0x50DB, 0x11D3, {0x9C, 0xFE, 0x00, 0xC0, 0x4F, 0xD9, 0x30, 0xC5} };
+  static constexpr IID CLSID_DirectDrawClipper   = { 0x593817A0, 0x7DB3, 0x11CF, {0xA2, 0xDE, 0x00, 0xAA, 0x00, 0xB9, 0x33, 0x56} };
 
-  static constexpr IID IID_IDirect3DTnLHalDevice  = { 0xF5049E78, 0x4861, 0x11D2, {0xA4, 0x07, 0x00, 0xA0, 0xC9, 0x06, 0x29, 0xA8} };
-  static constexpr IID IID_IDirect3DHALDevice     = { 0x84E63DE0, 0x46AA, 0x11CF, {0x81, 0x6F, 0x00, 0x00, 0xC0, 0x20, 0x15, 0x6E} };
-  static constexpr IID IID_IDirect3DMMXDevice     = { 0x881949A1, 0xD6F3, 0x11D0, {0x89, 0xAB, 0x00, 0xA0, 0xC9, 0x05, 0x41, 0x29} };
-  static constexpr IID IID_IDirect3DRGBDevice     = { 0xA4665C60, 0x2673, 0x11CF, {0xA3, 0x1A, 0x00, 0xAA, 0x00, 0xB9, 0x33, 0x56} };
-  static constexpr IID IID_IDirect3DRampDevice    = { 0xF2086B20, 0x259F, 0x11CF, {0xA3, 0x1A, 0x00, 0xAA, 0x00, 0xB9, 0x33, 0x56} };
-  static constexpr IID IID_WineD3DDevice          = { 0xAEF72D43, 0xB09a, 0x4B7B, {0xB7, 0x98, 0xC6, 0x8A, 0x77, 0x2D, 0x72, 0x2A} };
+  static constexpr IID IID_IDirect3DTnLHalDevice = { 0xF5049E78, 0x4861, 0x11D2, {0xA4, 0x07, 0x00, 0xA0, 0xC9, 0x06, 0x29, 0xA8} };
+  static constexpr IID IID_IDirect3DHALDevice    = { 0x84E63DE0, 0x46AA, 0x11CF, {0x81, 0x6F, 0x00, 0x00, 0xC0, 0x20, 0x15, 0x6E} };
+  static constexpr IID IID_IDirect3DMMXDevice    = { 0x881949A1, 0xD6F3, 0x11D0, {0x89, 0xAB, 0x00, 0xA0, 0xC9, 0x05, 0x41, 0x29} };
+  static constexpr IID IID_IDirect3DRGBDevice    = { 0xA4665C60, 0x2673, 0x11CF, {0xA3, 0x1A, 0x00, 0xAA, 0x00, 0xB9, 0x33, 0x56} };
+  static constexpr IID IID_IDirect3DRampDevice   = { 0xF2086B20, 0x259F, 0x11CF, {0xA3, 0x1A, 0x00, 0xAA, 0x00, 0xB9, 0x33, 0x56} };
+  static constexpr IID IID_WineD3DDevice         = { 0xAEF72D43, 0xB09a, 0x4B7B, {0xB7, 0x98, 0xC6, 0x8A, 0x77, 0x2D, 0x72, 0x2A} };
 
-  static constexpr GUID GUID_IMediaStream         = { 0xB502D1BD, 0x9A57, 0x11D0, {0x8F, 0xDE, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0x9D} };
-  static constexpr GUID GUID_IAMMediaStream       = { 0xBEBE595D, 0x9A6F, 0x11D0, {0x8F, 0xDE, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0x9D} };
-
-  struct DDrawModeSize {
-    DWORD width;
-    DWORD height;
-  };
+  static constexpr GUID GUID_IMediaStream        = { 0xB502D1BD, 0x9A57, 0x11D0, {0x8F, 0xDE, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0x9D} };
+  static constexpr GUID GUID_IAMMediaStream      = { 0xBEBE595D, 0x9A6F, 0x11D0, {0x8F, 0xDE, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0x9D} };
 
 }

@@ -16,104 +16,44 @@ namespace dxvk {
     if (unlikely(IsPrimarySurface() && m_commonIntf->GetPrimarySurface() == this))
       m_commonIntf->SetPrimarySurface(nullptr);
 
+    if (unlikely(m_clipper != nullptr))
+      m_clipper->SetCommonSurface(nullptr);
+
     if (unlikely(m_palette != nullptr))
       m_palette->SetCommonSurface(nullptr);
   }
 
-  IUnknown* DDrawCommonSurface::GetShadowSurfaceProxied() {
-    if (m_surf7 != nullptr) {
-      DDraw7Surface* shadow7 = m_surf7->GetShadowSurface();
-      if (shadow7 != nullptr)
-        return shadow7->GetProxied();
-    }
-    if (m_surf4 != nullptr) {
-      DDraw4Surface* shadow4 = m_surf4->GetShadowSurface();
-      if (shadow4 != nullptr)
-        return shadow4->GetProxied();
-    }
-    if (m_surf3 != nullptr) {
-      DDraw3Surface* shadow3 = m_surf3->GetShadowSurface();
-      if (shadow3 != nullptr)
-        return shadow3->GetProxied();
-    }
-    if (m_surf2 != nullptr) {
-      DDraw2Surface* shadow2 = m_surf2->GetShadowSurface();
-      if (shadow2 != nullptr)
-        return shadow2->GetProxied();
-    }
-    if (m_surf != nullptr) {
-      DDrawSurface* shadow = m_surf->GetShadowSurface();
-      if (shadow != nullptr)
-        return shadow->GetProxied();
-    }
-
-    return nullptr;
+  HRESULT STDMETHODCALLTYPE DDrawCommonSurface::QueryInterface(REFIID riid, void** ppvObject) {
+    *ppvObject = ref(this);
+    return S_OK;
   }
 
-  DDrawCommonSurface* DDrawCommonSurface::GetShadowCommonSurface() {
+  void DDrawCommonSurface::RefreshSurfaceDescripton(const bool refreshFormat) {
     if (m_surf7 != nullptr) {
-      DDraw7Surface* shadow7 = m_surf7->GetShadowSurface();
-      if (shadow7 != nullptr)
-        return shadow7->GetCommonSurface();
-    }
-    if (m_surf4 != nullptr) {
-      DDraw4Surface* shadow4 = m_surf4->GetShadowSurface();
-      if (shadow4 != nullptr)
-        return shadow4->GetCommonSurface();
-    }
-    if (m_surf3 != nullptr) {
-      DDraw3Surface* shadow3 = m_surf3->GetShadowSurface();
-      if (shadow3 != nullptr)
-        return shadow3->GetCommonSurface();
-    }
-    if (m_surf2 != nullptr) {
-      DDraw2Surface* shadow2 = m_surf2->GetShadowSurface();
-      if (shadow2 != nullptr)
-        return shadow2->GetCommonSurface();
-    }
-    if (m_surf != nullptr) {
-      DDrawSurface* shadow = m_surf->GetShadowSurface();
-      if (shadow != nullptr)
-        return shadow->GetCommonSurface();
-    }
-
-    return nullptr;
-  }
-
-  HRESULT DDrawCommonSurface::RefreshSurfaceDescripton(const bool refreshFormat) {
-    if (m_surf7 != nullptr) {
-      DDSURFACEDESC2 desc2;
-      desc2.dwSize = sizeof(DDSURFACEDESC2);
-      HRESULT hr = m_surf7->GetProxied()->GetSurfaceDesc(&desc2);
-      if (unlikely(FAILED(hr)))
-        return hr;
-      m_desc2 = desc2;
-      RefreshStaticDescData(refreshFormat);
+      DDSURFACEDESC2 desc;
+      desc.dwSize = sizeof(DDSURFACEDESC2);
+      m_surf7->GetProxied()->GetSurfaceDesc(&desc);
+      m_desc = desc;
     } else if (m_surf4 != nullptr) {
-      DDSURFACEDESC2 desc2;
-      desc2.dwSize = sizeof(DDSURFACEDESC2);
-      HRESULT hr = m_surf4->GetProxied()->GetSurfaceDesc(&desc2);
-      if (unlikely(FAILED(hr)))
-        return hr;
-      m_desc2 = desc2;
-      RefreshStaticDescData(refreshFormat);
-    }
-
+      DDSURFACEDESC2 desc;
+      desc.dwSize = sizeof(DDSURFACEDESC2);
+      m_surf4->GetProxied()->GetSurfaceDesc(&desc);
+      m_desc = desc;
     // IDirectDrawSurface2/3 surfaces will always keep their IDirectDrawSurface parent surface around
-    if (m_surf != nullptr) {
+    } else if (m_surf != nullptr) {
       DDSURFACEDESC desc;
       desc.dwSize = sizeof(DDSURFACEDESC);
-      HRESULT hr = m_surf->GetProxied()->GetSurfaceDesc(&desc);
-      if (unlikely(FAILED(hr)))
-        return hr;
-      m_desc = desc;
-      RefreshStaticDescData(refreshFormat);
+      m_surf->GetProxied()->GetSurfaceDesc(&desc);
+      // DDSURFACEDESC is aligned with DDSURFACEDESC2
+      memcpy(&m_desc, &desc, sizeof(DDSURFACEDESC));
+      // Update the struct size to DDSURFACEDESC2
+      m_desc.dwSize = sizeof(DDSURFACEDESC2);
     }
 
-    return DD_OK;
+    RefreshStaticDescData(refreshFormat);
   }
 
-  void DDrawCommonSurface::RefreshD3D9Device() {
+  void DDrawCommonSurface::RefreshD3DDevice() {
     D3DCommonDevice* commonD3DDevice = m_commonIntf->GetCommonD3DDevice();
 
     if (unlikely(m_commonD3DDevice != commonD3DDevice)) {
@@ -128,7 +68,7 @@ namespace dxvk {
   }
 
   d3d9::IDirect3DDevice9* DDrawCommonSurface::GetRefreshedD3D9Device() {
-    RefreshD3D9Device();
+    RefreshD3DDevice();
 
     if (likely(m_commonD3DDevice != nullptr))
       return m_commonD3DDevice->GetD3D9Device();
@@ -156,18 +96,17 @@ namespace dxvk {
     // General surface/texture pool placement
     //
     // Early DDraw/D3D didn't make the distinction between local and
-    // non-local video memory, so also cater to sole DDSCAPS_VIDEOMEMORY surfaces
-    if (IsInLocalVideoMemory() || (IsInVideoMemory() && !IsInNonLocalVideoMemory())) {
+    // non-local (AGP GART) video memory, nor should we make it in general,
+    // because the issue of insufficient video memory is non-existent
+    if (IsInVideoMemory()) {
       pool = d3d9::D3DPOOL_DEFAULT;
-    // There's no explicit non-local video memory placement
-    // per se in D3D9, but D3DPOOL_MANAGED is close enough
-    } else if (IsManaged() || IsInNonLocalVideoMemory()) {
+    } else if (IsManaged()) {
       pool = d3d9::D3DPOOL_MANAGED;
     } else if (IsInSystemMemory()) {
       // We can't know beforehand if a texture is or isn't going to be
       // used in SetTexture() calls, and textures placed in D3DPOOL_SYSTEMMEM
-      // will not work in that context, so revert to D3DPOOL_MANAGED
-      pool = IsBindableAsTexture() || IsCubeMap() ? d3d9::D3DPOOL_MANAGED : d3d9::D3DPOOL_SYSTEMMEM;
+      // will not work in that context, so revert to using D3DPOOL_MANAGED
+      pool = IsBindableAsTexture() ? d3d9::D3DPOOL_MANAGED : d3d9::D3DPOOL_SYSTEMMEM;
     } else {
       pool = d3d9::D3DPOOL_DEFAULT;
     }
@@ -192,13 +131,13 @@ namespace dxvk {
     }
 
     // General usage flags and mip map count
-    if (IsBindableAsTexture() || IsCubeMap()) {
+    if (IsBindableAsTexture()) {
       // Needed to ensure D3DPOOL_DEFAULT textures/cubemaps are lockable
       if (pool == d3d9::D3DPOOL_DEFAULT) {
         //Logger::debug("DDrawCommonSurface::InitializeD3D9: Usage: D3DUSAGE_DYNAMIC");
         usage |= D3DUSAGE_DYNAMIC;
       }
-      // D3DUSAGE_AUTOGENMIPMAP is also invalid in D3DPOOL_SYSTEMMEM, but we fixed that earlier
+      // D3DUSAGE_AUTOGENMIPMAP is invalid in D3DPOOL_SYSTEMMEM, but we fixed that earlier
       if (unlikely(m_commonIntf->GetOptions()->autoGenMipMaps)) {
         //Logger::debug("DDrawCommonSurface::InitializeD3D9: Usage: D3DUSAGE_AUTOGENMIPMAP");
         usage |= D3DUSAGE_AUTOGENMIPMAP;
@@ -215,12 +154,12 @@ namespace dxvk {
     }
 
     // Use the MSAA type that was determined to be supported during device creation
-    const d3d9::D3DMULTISAMPLE_TYPE multiSampleType = m_commonD3DDevice->GetMultiSampleType();
+    const d3d9::D3DMULTISAMPLE_TYPE multiSampleType = m_commonD3DDevice->GetD3D9MultiSampleType();
     d3d9::IDirect3DDevice9* d3d9Device = m_commonD3DDevice->GetD3D9Device();
 
-    DetermineD3D9SurfaceType(initRenderTarget);
+    m_surfaceType9 = DetermineD3D9SurfaceType(initRenderTarget);
 
-    switch (m_d3d9SurfaceType) {
+    switch (m_surfaceType9) {
       case D3D9SurfaceType::BackBuffer: {
         HRESULT hr = d3d9Device->GetBackBuffer(0, m_backBufferIndex, d3d9::D3DBACKBUFFER_TYPE_MONO, &m_surface9);
         if (unlikely(unlikely(FAILED(hr)))) {
@@ -231,21 +170,28 @@ namespace dxvk {
       }
       case D3D9SurfaceType::CubeTexture: {
         // Properly handle cube textures with auto-generated mip maps
-        const uint32_t mipCount = usage & D3DUSAGE_AUTOGENMIPMAP ? 0 : m_mipCount;
+        const uint32_t mipCount = usage & D3DUSAGE_AUTOGENMIPMAP ? 0u : m_mipCount;
 
         HRESULT hr = d3d9Device->CreateCubeTexture(dwWidth, mipCount, usage,
-                                                   m_format9, pool, &m_cubeMap9, nullptr);
+                                                   m_format9, pool, &m_cubeTex9, nullptr);
         if (unlikely(FAILED(hr))) {
           Logger::err("DDrawCommonSurface::InitializeD3D9: Failed to create D3D9 cube texture");
           return hr;
         }
         // Always attach the positive X face to this surface
-        m_cubeMap9->GetCubeMapSurface(d3d9::D3DCUBEMAP_FACE_POSITIVE_X, 0, &m_surface9);
+        m_cubeTex9->GetCubeMapSurface(d3d9::D3DCUBEMAP_FACE_POSITIVE_X, 0, &m_surface9);
+
+        // Propagate any preexisting LOD and priority
+        if (unlikely(m_lod != 0))
+          m_cubeTex9->SetLOD(m_lod);
+        if (unlikely(m_priority != 0))
+          m_cubeTex9->SetPriority(m_priority);
+
         break;
       }
       case D3D9SurfaceType::Texture: {
         // Properly handle textures with auto-generated mip maps
-        const uint32_t mipCount = usage & D3DUSAGE_AUTOGENMIPMAP ? 0 : m_mipCount;
+        const uint32_t mipCount = usage & D3DUSAGE_AUTOGENMIPMAP ? 0u : m_mipCount;
 
         HRESULT hr = d3d9Device->CreateTexture(dwWidth, dwHeight, mipCount, usage,
                                                m_format9, pool, &m_texture9, nullptr);
@@ -255,6 +201,13 @@ namespace dxvk {
         }
         // Attach level 0 to this surface
         m_texture9->GetSurfaceLevel(0, &m_surface9);
+
+        // Propagate any preexisting LOD and priority
+        if (unlikely(m_lod != 0))
+          m_texture9->SetLOD(m_lod);
+        if (unlikely(m_priority != 0))
+          m_texture9->SetPriority(m_priority);
+
         break;
       }
       case D3D9SurfaceType::DepthStencil: {
@@ -276,8 +229,8 @@ namespace dxvk {
         break;
       }
       case D3D9SurfaceType::RenderTarget: {
-        // Must be lockable for blitting to work. Note that D3D9 does not allow the creation of
-        // lockable RTs when using MSAA, but we have a D3D7 exception in place.
+        // Must be lockable for blitting to work. Note that D3D9 does not allow the creation
+        // of lockable RTs when using MSAA, but we have a D3D7 exception in place.
         HRESULT hr = d3d9Device->CreateRenderTarget(dwWidth, dwHeight, m_format9,
                                                     multiSampleType, usage, TRUE, &m_surface9, nullptr);
         if (unlikely(FAILED(hr))) {

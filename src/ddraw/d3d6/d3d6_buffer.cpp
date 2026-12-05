@@ -5,7 +5,6 @@
 #include "../ddraw_util.h"
 
 #include "../d3d_process_vertices.h"
-#include "../d3d_multithread.h"
 
 #include <vector>
 
@@ -39,8 +38,8 @@ namespace dxvk {
 
     InitReturnPtr(ppvObject);
 
-    if (likely(riid == __uuidof(IUnknown) ||
-               riid == __uuidof(IDirect3DVertexBuffer))) {
+    if (likely(riid == __uuidof(IUnknown)
+            || riid == __uuidof(IDirect3DVertexBuffer))) {
       *ppvObject = ref(this);
       return S_OK;
     }
@@ -83,7 +82,7 @@ namespace dxvk {
     if (unlikely(FAILED(hr)))
       return hr;
 
-    m_locked = true;
+    IncrementLockCounter();
 
     return D3D_OK;
   }
@@ -92,7 +91,7 @@ namespace dxvk {
     // Ignore the unlock call if the D3D9 buffer
     // was lost since the previous Lock() call
     if (unlikely(!m_commonBuffer->IsInitialized())) {
-      m_locked = false;
+      DecrementLockCounter();
       return D3D_OK;
     }
 
@@ -101,7 +100,7 @@ namespace dxvk {
     if (unlikely(FAILED(hr)))
       return D3DERR_VERTEXBUFFERUNLOCKFAILED;
 
-    m_locked = false;
+    DecrementLockCounter();
 
     return D3D_OK;
   }
@@ -116,7 +115,6 @@ namespace dxvk {
     if (unlikely(!(dwVertexOp & D3DVOP_TRANSFORM)))
       return DDERR_INVALIDPARAMS;
 
-    D3D6Device* device6 = static_cast<D3D6Device*>(lpD3DDevice);
     D3D6VertexBuffer* srcBuffer6 = static_cast<D3D6VertexBuffer*>(lpSrcBuffer);
 
     D3DCommonBuffer* srcCommonBuffer = srcBuffer6->GetCommonBuffer();
@@ -135,6 +133,8 @@ namespace dxvk {
       if (unlikely(FAILED(hrInit)))
         return hrInit;
     }
+
+    D3D6Device* device6 = static_cast<D3D6Device*>(lpD3DDevice);
 
     if (unlikely(m_commonBuffer->GetCommonD3DDevice()->GetD3D6Device() != device6)) {
       Logger::err("D3D6VertexBuffer::ProcessVertices: Invalid device");
@@ -176,7 +176,7 @@ namespace dxvk {
                               (srcCommonBuffer->GetFVF() & D3DFVF_NORMAL) &&
                               device6->GetCommonD3DDevice()->GetCurrentMaterialHandle() != 0;
 
-      D3DCommonViewport* commonViewport = device6->GetCurrentViewportInternal()->GetCommonViewport();
+      D3DViewport* currentViewport = device6->GetCommonD3DDevice()->GetCurrentViewportInternal();
 
       ProcessVerticesData pvData;
       pvData.inData = inData;
@@ -186,17 +186,14 @@ namespace dxvk {
       pvData.outFVF = m_commonBuffer->GetFVF();
       pvData.outStride = dstStride;
       pvData.vertexCount = dwCount;
-      pvData.correction = commonViewport->GetLegacyProjectionMatrix(0);
-      pvData.dsStatus = nullptr;
+      pvData.correction = currentViewport->GetLegacyProjectionMatrix(0);
       pvData.doLighting = doLighting;
-      pvData.doClipping = dwVertexOp & D3DVOP_CLIP;
       pvData.doNotCopyData = dwFlags & D3DPV_DONOTCOPYDATA;
-      pvData.doExtents = true;
       pvData.isLegacy = true;
 
       std::vector<d3d9::D3DLIGHT9> lights9;
       if (doLighting) {
-        commonViewport->GetD3D9ActiveLights(&lights9);
+        currentViewport->GetD3D9ActiveLights(&lights9);
         pvData.lights = &lights9;
       } else {
         pvData.lights = nullptr;
@@ -215,9 +212,9 @@ namespace dxvk {
       D3DMATRIX projectionMatrix;
       const D3DMATRIX* legacyProjection = nullptr;
 
-      D3DCommonViewport* commonViewport = device6->GetCurrentViewportInternal()->GetCommonViewport();
-      if (likely(commonViewport != nullptr)) {
-        legacyProjection = commonViewport->GetLegacyProjectionMatrix(0);
+      D3DViewport* currentViewport = device6->GetCommonD3DDevice()->GetCurrentViewportInternal();
+      if (likely(currentViewport != nullptr)) {
+        legacyProjection = currentViewport->GetLegacyProjectionMatrix(0);
 
         if (legacyProjection != nullptr) {
           //Logger::debug("D3D6Device: Applying legacy projection");

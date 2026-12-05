@@ -1,7 +1,5 @@
 #include "d3d3_execute_buffer.h"
 
-#include "../d3d_multithread.h"
-
 namespace dxvk {
 
   D3D3ExecuteBuffer::D3D3ExecuteBuffer(D3D3Device* pParent, D3DEXECUTEBUFFERDESC* pDesc)
@@ -18,8 +16,8 @@ namespace dxvk {
 
     InitReturnPtr(ppvObject);
 
-    if (likely(riid == __uuidof(IUnknown) ||
-               riid == __uuidof(IDirect3DExecuteBuffer))) {
+    if (likely(riid == __uuidof(IUnknown)
+            || riid == __uuidof(IDirect3DExecuteBuffer))) {
       *ppvObject = ref(this);
       return S_OK;
     }
@@ -62,8 +60,9 @@ namespace dxvk {
     if (unlikely(lpDesc == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(lpDesc->dwSize != sizeof(D3DEXECUTEBUFFERDESC)))
-      return DDERR_INVALIDPARAMS;
+    // Not validated by native for Lock() calls
+    //if (unlikely(lpDesc->dwSize != sizeof(D3DEXECUTEBUFFERDESC)))
+      //return DDERR_INVALIDPARAMS;
 
     if (unlikely(m_locked))
       return D3DERR_EXECUTE_LOCKED;

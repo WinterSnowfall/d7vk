@@ -11,6 +11,14 @@
 
 namespace dxvk {
 
+  enum class DDrawGpuVendor : uint16_t {
+    VGA    = 0x0000, // Standard 2D host adapter
+    ATI    = 0x1002,
+    Nvidia = 0x10DE,
+    Зdfx   = 0x121A,
+    Intel  = 0x8086,
+  };
+
   struct PackedVertexBuffer {
     size_t stride;
     std::vector<uint8_t> vertexData;
@@ -24,7 +32,7 @@ namespace dxvk {
   public:
     D3DPRIMITIVETYPE d3dpt   = D3DPRIMITIVETYPE(0);
     D3DVERTEXTYPE    d3dvt   = D3DVERTEXTYPE(0);
-    DWORD            dwFlags = 0;
+    DWORD            dwFlags = 0u;
 
     union {
       std::vector<D3DVERTEX>* vertex;
@@ -36,6 +44,12 @@ namespace dxvk {
     // Don't allow copies, since they aren't handled
     VertexStream(const VertexStream&) = delete;
     VertexStream& operator=(const VertexStream&) = delete;
+    VertexStream(VertexStream&&) = delete;
+    VertexStream& operator=(VertexStream&&) = delete;
+
+    ~VertexStream() {
+      release();
+    }
 
     bool isInitialized() const {
       return initialized;
@@ -67,7 +81,6 @@ namespace dxvk {
       }
 
       switch (d3dvt) {
-        default:
         case D3DVT_VERTEX:
           stream.vertex = new std::vector<D3DVERTEX>();
           cvt = D3DVT_VERTEX;
@@ -80,6 +93,9 @@ namespace dxvk {
           stream.tlvertex = new std::vector<D3DTLVERTEX>();
           cvt = D3DVT_TLVERTEX;
           break;
+        default:
+          Logger::err(str::format("VertexStream: Unknown vertex type: ", d3dvt));
+          return;
       }
 
       initialized = true;
@@ -88,7 +104,7 @@ namespace dxvk {
     void reset() {
       d3dpt   = D3DPRIMITIVETYPE(0);
       d3dvt   = D3DVERTEXTYPE(0);
-      dwFlags = 0;
+      dwFlags = 0u;
 
       initialized = false;
     }
@@ -109,17 +125,52 @@ namespace dxvk {
       }
       cvt = D3DVERTEXTYPE(0);
     }
-
-    ~VertexStream() {
-      release();
-    }
   };
 
+  inline uint16_t GetDriverVendorID(uint16_t vendor) {
+    switch (DDrawGpuVendor(vendor)) {
+      // Nvidia and ATI(/AMD) were consecrated vendors in the early
+      // days of D3D, and the only two surviving major vendors
+      case DDrawGpuVendor::Nvidia:
+      case DDrawGpuVendor::ATI:
+        return vendor;
+      // Any other modern vendors would be out of place, including
+      // Intel, so fall back to an ATI vendor ID regardless of what
+      // gets passed down from the D3D9 vendor filter/masking logic
+      default:
+        return static_cast<uint16_t>(DDrawGpuVendor::ATI);
+    }
+  }
+
+  inline const char* GetDriverDLL(uint16_t vendor) {
+    switch (DDrawGpuVendor(vendor)) {
+      // Standard 2D host adapter driver dll name
+      case DDrawGpuVendor::VGA:    return "vga.dll";
+      default:
+      // Radeon era ATI(/AMD) driver dll name
+      case DDrawGpuVendor::ATI:    return "ati2dvag.dll";
+      // Windows XP Nvidia driver dll name
+      case DDrawGpuVendor::Nvidia: return "nv4_disp.dll";
+      // 3dfx driver dll name
+      // TODO: Check on an actual/emulated Voodoo card
+      case DDrawGpuVendor::Зdfx:   return "3dfx32vs.dll";
+      // Masked by default
+      case DDrawGpuVendor::Intel:  return "igxprd32.dll";
+    }
+  }
+
   inline bool IsValidDDrawCapsSize(DWORD size) {
-    return size == sizeof(DDCAPS_DX7)
-        || size == sizeof(DDCAPS_DX6)
-        || size == sizeof(DDCAPS_DX5)
-        || size == sizeof(DDCAPS_DX3);
+    static_assert(sizeof(DDCAPS_DX7) == sizeof(DDCAPS_DX6));
+
+    switch (size) {
+      case sizeof(DDCAPS_DX7):
+      //case sizeof(DDCAPS_DX6):
+      case sizeof(DDCAPS_DX5):
+      case sizeof(DDCAPS_DX3):
+        return true;
+      default:
+        return false;
+    }
   }
 
   // MS, in their infinite wisdom, decided to have 3 distinct versions
@@ -128,17 +179,49 @@ namespace dxvk {
   // All 3 sizes are valid in D3D6, and the first 2 are in D3D5, but let's
   // consider them all valid and save ourselves some trouble.
   inline bool IsValidD3DDeviceDescSize(DWORD size) {
-    return size == sizeof(D3DDEVICEDESC)
-        || size == sizeof(D3DDEVICEDESC2)
-        || size == sizeof(D3DDEVICEDESC3);
+    switch (size) {
+      case sizeof(D3DDEVICEDESC):
+      case sizeof(D3DDEVICEDESC2):
+      case sizeof(D3DDEVICEDESC3):
+        return true;
+      default:
+        return false;
+    }
   }
 
   // The structures used in FindDevice calls are also affected because
   // of the above D3DDEVICEDESC jank, which is just lovely...
   inline bool IsValidFindDeviceResultSize(DWORD size) {
-    return size == sizeof(D3DFINDDEVICERESULT)
-        || size == sizeof(D3DFINDDEVICERESULT2)
-        || size == sizeof(D3DFINDDEVICERESULT3);
+    switch (size) {
+      case sizeof(D3DFINDDEVICERESULT):
+      case sizeof(D3DFINDDEVICERESULT2):
+      case sizeof(D3DFINDDEVICERESULT3):
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  inline bool IsValidVertexType(D3DVERTEXTYPE vertexType) {
+    switch (vertexType) {
+      case D3DVT_VERTEX:
+      case D3DVT_LVERTEX:
+      case D3DVT_TLVERTEX:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  inline bool IsSupportedFVF(DWORD vertexType) {
+    switch (vertexType) {
+      case D3DFVF_VERTEX:
+      case D3DFVF_LVERTEX:
+      case D3DFVF_TLVERTEX:
+        return true;
+      default:
+        return false;
+    }
   }
 
   inline bool IsVSyncFlipFlag(DWORD flag) {
@@ -151,20 +234,24 @@ namespace dxvk {
   // D3D5 D3DVERTEXTYPE to D3D6 and above DWORD vertex codes
   inline DWORD ConvertVertexType(D3DVERTEXTYPE vertexType) {
     switch (vertexType) {
-      default:
       case D3DVT_VERTEX:   return D3DFVF_VERTEX;
       case D3DVT_LVERTEX:  return D3DFVF_LVERTEX;
       case D3DVT_TLVERTEX: return D3DFVF_TLVERTEX;
+      default:
+        Logger::err(str::format("ConvertVertexType: Unknown vertex type: ", vertexType));
+        return D3DFVF_VERTEX;
     }
   }
 
   // D3D6 and above DWORD vertex codes to D3D5 D3DVERTEXTYPE
   inline D3DVERTEXTYPE ConvertFVFType(DWORD fvfType) {
     switch (fvfType) {
-      default:
       case D3DFVF_VERTEX:   return D3DVT_VERTEX;
       case D3DFVF_LVERTEX:  return D3DVT_LVERTEX;
       case D3DFVF_TLVERTEX: return D3DVT_TLVERTEX;
+      default:
+        Logger::err(str::format("ConvertFVFType: Unknown FVF type: ", fvfType));
+        return D3DVT_VERTEX;
     }
   }
 
@@ -179,7 +266,7 @@ namespace dxvk {
   }
 
   inline DWORD ConvertD3DLockFlags(DWORD lockFlags, bool legacyDiscard, bool useExtendedFlags) {
-    DWORD lockFlagsD3D9 = 0;
+    DWORD lockFlagsD3D9 = 0u;
 
     // Note: D3DLOCK_DONOTWAIT is ignored on D3D9 DYNAMIC buffers,
     // and we mark nearly all buffers as DYNAMIC, but convert it anyway,
@@ -211,7 +298,7 @@ namespace dxvk {
   }
 
   inline DWORD ConvertD3DUsageFlags(DWORD usageFlags, DWORD creationFlags, d3d9::D3DPOOL pool) {
-    DWORD usageFlagsD3D9 = 0;
+    DWORD usageFlagsD3D9 = 0u;
 
     // The D3D6 docs do not mention the presence of a D3DVBCAPS_DONOTCLIP flag,
     // and only the creation flag D3DDP_DONOTCLIP is touted as being usable
@@ -231,7 +318,18 @@ namespace dxvk {
     return usageFlagsD3D9;
   }
 
+  inline DWORD ConvertGammaRampFlags(DWORD gammaRampFlags) {
+    switch (gammaRampFlags) {
+      case DDSGR_CALIBRATE:
+        return D3DSGR_CALIBRATE;
+      default:
+        return D3DSGR_NO_CALIBRATION;
+    }
+  }
+
   inline size_t GetFVFPositionSize(DWORD fvf) {
+    static_assert(D3DFVF_POSITION_MASK == 0x00E);
+
     size_t size = 0;
 
     switch (fvf & D3DFVF_POSITION_MASK) {
@@ -315,32 +413,36 @@ namespace dxvk {
   inline uint32_t GetPrimitiveCount(D3DPRIMITIVETYPE PrimitiveType, DWORD VertexCount) {
     switch (PrimitiveType) {
       case D3DPT_POINTLIST:     return static_cast<uint32_t>(VertexCount);
-      case D3DPT_LINELIST:      return static_cast<uint32_t>(VertexCount / 2);
-      case D3DPT_LINESTRIP:     return static_cast<uint32_t>(VertexCount - 1);
+      case D3DPT_LINELIST:      return static_cast<uint32_t>(VertexCount / 2u);
+      case D3DPT_LINESTRIP:     return VertexCount > 1u ? static_cast<uint32_t>(VertexCount - 1u) : 0u;
+      case D3DPT_TRIANGLELIST:  return static_cast<uint32_t>(VertexCount / 3u);
+      case D3DPT_TRIANGLESTRIP: return VertexCount > 2u ? static_cast<uint32_t>(VertexCount - 2u) : 0u;
+      case D3DPT_TRIANGLEFAN:   return VertexCount > 2u ? static_cast<uint32_t>(VertexCount - 2u) : 0u;
       default:
-      case D3DPT_TRIANGLELIST:  return static_cast<uint32_t>(VertexCount / 3);
-      case D3DPT_TRIANGLESTRIP: return static_cast<uint32_t>(VertexCount - 2);
-      case D3DPT_TRIANGLEFAN:   return static_cast<uint32_t>(VertexCount - 2);
+        Logger::err(str::format("GetPrimitiveCount: Unknown primitive type: ", PrimitiveType));
+        return 0u;
     }
   }
 
-  inline PackedVertexBuffer TransformStridedtoUP(
+  inline PackedVertexBuffer TransformStridedToUP(
         DWORD dwFVF,
         LPD3DDRAWPRIMITIVESTRIDEDDATA lpVBStrided,
         DWORD dwNumVertices) {
+    static_assert(D3DFVF_POSITION_MASK == 0x00E);
+
     PackedVertexBuffer pvb;
     pvb.stride = GetFVFSize(dwFVF);
     pvb.vertexData.resize(pvb.stride * dwNumVertices);
 
-    const DWORD dwNumTextures = (dwFVF & D3DFVF_TEXCOUNT_MASK) >> D3DFVF_TEXCOUNT_SHIFT;
+    const size_t positionSize  = GetFVFPositionSize(dwFVF);
+    const DWORD  dwNumTextures = (dwFVF & D3DFVF_TEXCOUNT_MASK) >> D3DFVF_TEXCOUNT_SHIFT;
 
     for (DWORD i = 0; i < dwNumVertices; i++) {
       uint8_t* ptr = pvb.vertexData.data() + i * pvb.stride;
 
       if ((dwFVF & D3DFVF_POSITION_MASK) && lpVBStrided->position.lpvData) {
-        const size_t size = GetFVFPositionSize(dwFVF);
-        memcpy(ptr, static_cast<uint8_t*>(lpVBStrided->position.lpvData) + i * lpVBStrided->position.dwStride, size);
-        ptr += size;
+        memcpy(ptr, static_cast<uint8_t*>(lpVBStrided->position.lpvData) + i * lpVBStrided->position.dwStride, positionSize);
+        ptr += positionSize;
       }
 
       if ((dwFVF & D3DFVF_NORMAL) && lpVBStrided->normal.lpvData) {
@@ -393,7 +495,7 @@ namespace dxvk {
     }
   }
 
-  inline DWORD DecodeD3D7TexFilterValues(const D3DTEXTURESTAGESTATETYPE StageType, const DWORD FilterType7) {
+  inline DWORD ConvertLegacyD3DTexFilterValues(const D3DTEXTURESTAGESTATETYPE StageType, const DWORD FilterType7) {
     switch (StageType) {
       case D3DTSS_MAGFILTER:
         switch (FilterType7) {
@@ -422,11 +524,11 @@ namespace dxvk {
           case D3DTFP_LINEAR:         return d3d9::D3DTEXF_LINEAR;
         }
         break;
-      default: return 0;
+      default: return 0u;
     }
   }
 
-  inline DWORD DecodeD3D9TexFilterValues(const D3DTEXTURESTAGESTATETYPE StageType, const DWORD FilterType9) {
+  inline DWORD ConvertD3D9TexFilterValues(const D3DTEXTURESTAGESTATETYPE StageType, const DWORD FilterType9) {
     switch (StageType) {
       case D3DTSS_MAGFILTER:
         switch (FilterType9) {
@@ -455,11 +557,11 @@ namespace dxvk {
           case d3d9::D3DTEXF_LINEAR:      return D3DTFP_LINEAR;
         }
         break;
-      default: return 0;
+      default: return 0u;
     }
   }
 
-  inline DWORD DecodeTextureMinValues(DWORD minFilter, DWORD mipFilter) {
+  inline DWORD ConvertTextureMinValues(DWORD minFilter, DWORD mipFilter) {
     switch (minFilter) {
       case d3d9::D3DTEXF_POINT:
         switch (mipFilter) {
@@ -477,7 +579,7 @@ namespace dxvk {
           case d3d9::D3DTEXF_LINEAR: return D3DFILTER_LINEARMIPLINEAR;
         }
         break;
-      default: return 0;
+      default: return 0u;
     }
   }
 
@@ -659,22 +761,47 @@ namespace dxvk {
     desc.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_24 | DDBD_32;
     desc.dwDeviceZBufferBitDepth = options->supportD16 ? DDBD_16 | DDBD_24 : DDBD_24;
     desc.dwMaxBufferSize         = 0;
-    desc.dwMaxVertexCount        = D3DMAXNUMVERTICES;
+    desc.dwMaxVertexCount        = ddrawCaps::MaxVertexCount;
 
     return desc;
   }
 
-  inline void ApplyD3D3DeviceCaps(D3DDEVICEDESC3* desc, const IID rclsid) {
+  inline void ApplyD3D3DeviceCaps(D3DDEVICEDESC3* desc, const IID rclsid, bool isHALDesc) {
     if (rclsid == IID_IDirect3DHALDevice) {
       desc->dwDevCaps |= D3DDEVCAPS_HWRASTERIZATION
                        | D3DDEVCAPS_HWTRANSFORMANDLIGHT
                        | D3DDEVCAPS_DRAWPRIMITIVES2
                        | D3DDEVCAPS_DRAWPRIMITIVES2EX;
-    } else {
-      desc->dwDevCaps &= ~D3DDEVCAPS_HWRASTERIZATION
-                       & ~D3DDEVCAPS_HWTRANSFORMANDLIGHT
-                       & ~D3DDEVCAPS_DRAWPRIMITIVES2
-                       & ~D3DDEVCAPS_DRAWPRIMITIVES2EX;
+
+      if (!isHALDesc) {
+        // HEL color model is 0 on a HAL device
+        desc->dcmColorModel = 0u;
+        // Some applications apparently care about HEL texture caps
+        desc->dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                         & ~D3DPTEXTURECAPS_POW2
+                                         & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+        desc->dpcTriCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                        & ~D3DPTEXTURECAPS_POW2
+                                        & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+        // HEL doesn't expose HAL-specific caps
+        desc->dwDevCaps &= ~D3DDEVCAPS_HWTRANSFORMANDLIGHT
+                         & ~D3DDEVCAPS_DRAWPRIMITIVES2
+                         & ~D3DDEVCAPS_DRAWPRIMITIVES2EX;
+      }
+    } else if (isHALDesc) {
+      // HAL flags and color model are both 0 on a RGB/Ramp device
+      desc->dwFlags = 0u;
+      desc->dcmColorModel = 0u;
+      // Some applications apparently care about HAL texture caps
+      desc->dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                       & ~D3DPTEXTURECAPS_POW2
+                                       & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+      desc->dpcTriCaps.dwTextureCaps  &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                       & ~D3DPTEXTURECAPS_POW2
+                                       & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+    } else if (rclsid == IID_IDirect3DRampDevice) { // HEL desc
+      // RAMP devices use a monochrome color model
+      desc->dcmColorModel = D3DCOLOR_MONO;
     }
   }
 
@@ -862,7 +989,7 @@ namespace dxvk {
     desc.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_24 | DDBD_32;
     desc.dwDeviceZBufferBitDepth = options->supportD16 ? DDBD_16 | DDBD_24 : DDBD_24;
     desc.dwMaxBufferSize         = 0;
-    desc.dwMaxVertexCount        = D3DMAXNUMVERTICES;
+    desc.dwMaxVertexCount        = ddrawCaps::MaxVertexCount;
     desc.dwMinTextureWidth       = 1;
     desc.dwMinTextureHeight      = 1;
     desc.dwMaxTextureWidth       = ddrawCaps::MaxTextureDimension;
@@ -875,17 +1002,42 @@ namespace dxvk {
     return desc;
   }
 
-  inline void ApplyD3D5DeviceCaps(D3DDEVICEDESC2* desc, const IID rclsid) {
+  inline void ApplyD3D5DeviceCaps(D3DDEVICEDESC2* desc, const IID rclsid, bool isHALDesc) {
     if (rclsid == IID_IDirect3DHALDevice) {
       desc->dwDevCaps |= D3DDEVCAPS_HWRASTERIZATION
                        | D3DDEVCAPS_HWTRANSFORMANDLIGHT
                        | D3DDEVCAPS_DRAWPRIMITIVES2
                        | D3DDEVCAPS_DRAWPRIMITIVES2EX;
-    } else {
-      desc->dwDevCaps &= ~D3DDEVCAPS_HWRASTERIZATION
-                       & ~D3DDEVCAPS_HWTRANSFORMANDLIGHT
-                       & ~D3DDEVCAPS_DRAWPRIMITIVES2
-                       & ~D3DDEVCAPS_DRAWPRIMITIVES2EX;
+
+      if (!isHALDesc) {
+        // HEL color model is 0 on a HAL device
+        desc->dcmColorModel = 0u;
+        // Some applications apparently care about HEL texture caps
+        desc->dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                         & ~D3DPTEXTURECAPS_POW2
+                                         & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+        desc->dpcTriCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                        & ~D3DPTEXTURECAPS_POW2
+                                        & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+        // HEL doesn't expose HAL-specific caps
+        desc->dwDevCaps &= ~D3DDEVCAPS_HWTRANSFORMANDLIGHT
+                         & ~D3DDEVCAPS_DRAWPRIMITIVES2
+                         & ~D3DDEVCAPS_DRAWPRIMITIVES2EX;
+      }
+    } else if (isHALDesc) {
+      // HAL flags and color model are both 0 on a RGB/Ramp device
+      desc->dwFlags = 0u;
+      desc->dcmColorModel = 0u;
+      // Some applications apparently care about HAL texture caps
+      desc->dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                       & ~D3DPTEXTURECAPS_POW2
+                                       & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+      desc->dpcTriCaps.dwTextureCaps  &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                       & ~D3DPTEXTURECAPS_POW2
+                                       & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+    } else if (rclsid == IID_IDirect3DRampDevice) { // HEL desc
+      // RAMP devices use a monochrome color model
+      desc->dcmColorModel = D3DCOLOR_MONO;
     }
   }
 
@@ -1085,7 +1237,7 @@ namespace dxvk {
     desc.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_24 | DDBD_32;
     desc.dwDeviceZBufferBitDepth = options->supportD16 ? DDBD_16 | DDBD_24 : DDBD_24;
     desc.dwMaxBufferSize         = 0;
-    desc.dwMaxVertexCount        = D3DMAXNUMVERTICES;
+    desc.dwMaxVertexCount        = ddrawCaps::MaxVertexCount;
     desc.dwMinTextureWidth       = 1;
     desc.dwMinTextureHeight      = 1;
     desc.dwMaxTextureWidth       = ddrawCaps::MaxTextureDimension;
@@ -1113,7 +1265,7 @@ namespace dxvk {
                               | D3DSTENCILCAPS_ZERO;
 
     desc.dwFVFCaps                = (ddrawCaps::MaxSimultaneousTextures & D3DFVFCAPS_TEXCOORDCOUNTMASK);
-                                // | D3DFVFCAPS_DONOTSTRIPELEMENTS;
+                               // | D3DFVFCAPS_DONOTSTRIPELEMENTS;
 
     desc.dwTextureOpCaps          = D3DTEXOPCAPS_ADD
                                   | D3DTEXOPCAPS_ADDSIGNED
@@ -1146,17 +1298,39 @@ namespace dxvk {
     return desc;
   }
 
-  inline void ApplyD3D6DeviceCaps(D3DDEVICEDESC* desc, const IID rclsid) {
+  inline void ApplyD3D6DeviceCaps(D3DDEVICEDESC* desc, const IID rclsid, bool isHALDesc) {
     if (rclsid == IID_IDirect3DHALDevice) {
       desc->dwDevCaps |= D3DDEVCAPS_HWRASTERIZATION
                        | D3DDEVCAPS_HWTRANSFORMANDLIGHT
                        | D3DDEVCAPS_DRAWPRIMITIVES2
                        | D3DDEVCAPS_DRAWPRIMITIVES2EX;
-    } else {
-      desc->dwDevCaps &= ~D3DDEVCAPS_HWRASTERIZATION
-                       & ~D3DDEVCAPS_HWTRANSFORMANDLIGHT
-                       & ~D3DDEVCAPS_DRAWPRIMITIVES2
-                       & ~D3DDEVCAPS_DRAWPRIMITIVES2EX;
+
+      if (!isHALDesc) {
+        // HEL color model is 0 on a HAL device
+        desc->dcmColorModel = 0u;
+        // Some applications apparently care about HEL texture caps
+        desc->dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                         & ~D3DPTEXTURECAPS_POW2
+                                         & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+        desc->dpcTriCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                        & ~D3DPTEXTURECAPS_POW2
+                                        & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+        // HEL doesn't expose HAL-specific caps
+        desc->dwDevCaps &= ~D3DDEVCAPS_HWTRANSFORMANDLIGHT
+                         & ~D3DDEVCAPS_DRAWPRIMITIVES2
+                         & ~D3DDEVCAPS_DRAWPRIMITIVES2EX;
+      }
+    } else if (isHALDesc) {
+      // HAL flags and color model are both 0 on a RGB/Ramp device
+      desc->dwFlags = 0u;
+      desc->dcmColorModel = 0u;
+      // Some applications apparently care about HAL texture caps
+      desc->dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                       & ~D3DPTEXTURECAPS_POW2
+                                       & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
+      desc->dpcTriCaps.dwTextureCaps  &= ~D3DPTEXTURECAPS_PERSPECTIVE
+                                       & ~D3DPTEXTURECAPS_POW2
+                                       & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
     }
   }
 
@@ -1335,7 +1509,7 @@ namespace dxvk {
     desc7.dwMaxTextureWidth       = ddrawCaps::MaxTextureDimension;
     desc7.dwMaxTextureHeight      = ddrawCaps::MaxTextureDimension;
     desc7.dwMaxTextureRepeat      = 8192;
-    desc7.dwMaxTextureAspectRatio = 8192;
+    desc7.dwMaxTextureAspectRatio = ddrawCaps::MaxTextureDimension;
     desc7.dwMaxAnisotropy         = 16;
     desc7.dvGuardBandLeft         = -32768.0f;
     desc7.dvGuardBandTop          = -32768.0f;
@@ -1417,12 +1591,29 @@ namespace dxvk {
       desc7->dwDevCaps |= D3DDEVCAPS_HWRASTERIZATION
                         | D3DDEVCAPS_DRAWPRIMITIVES2
                         | D3DDEVCAPS_DRAWPRIMITIVES2EX;
-    } else {
-      desc7->dwDevCaps &= ~D3DDEVCAPS_HWRASTERIZATION
-                        & ~D3DDEVCAPS_HWTRANSFORMANDLIGHT
-                        & ~D3DDEVCAPS_DRAWPRIMITIVES2
-                        & ~D3DDEVCAPS_DRAWPRIMITIVES2EX;
     }
+  }
+
+  inline void GetStretchedRect(RECT* stretchedRect, DWORD width, DWORD height) {
+    stretchedRect->left   = 0u;
+    stretchedRect->top    = 0u;
+    stretchedRect->right  = width;
+    stretchedRect->bottom = height;
+  }
+
+  inline void GetCenteredRect(RECT* scaledRect, DWORD width, DWORD height, DWORD modeWidth, DWORD modeHeight) {
+    // We can't know what odd resolutions we get, so acount for any width/height ratio
+    const float scaleRatioX = static_cast<float>(width) / static_cast<float>(modeWidth);
+    const float scaleRatioY = static_cast<float>(height) / static_cast<float>(modeHeight);
+    const float scaleRatio = std::min(scaleRatioX, scaleRatioY);
+
+    const DWORD actualWidth  = static_cast<float>(modeWidth) * scaleRatio;
+    const DWORD actualHeight = static_cast<float>(modeHeight) * scaleRatio;
+
+    scaledRect->left   = static_cast<float>(width - actualWidth) * 0.5f;
+    scaledRect->top    = static_cast<float>(height - actualHeight) * 0.5f;
+    scaledRect->right  = scaledRect->left + actualWidth;
+    scaledRect->bottom = scaledRect->top + actualHeight;
   }
 
   inline Matrix4 MatrixD3DTo4(const D3DMATRIX* m) {

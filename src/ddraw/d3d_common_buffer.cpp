@@ -18,6 +18,11 @@ namespace dxvk {
   D3DCommonBuffer::~D3DCommonBuffer() {
   }
 
+  HRESULT STDMETHODCALLTYPE D3DCommonBuffer::QueryInterface(REFIID riid, void** ppvObject) {
+    *ppvObject = ref(this);
+    return S_OK;
+  }
+
   HRESULT D3DCommonBuffer::InitializeD3D9() {
     // Can't create anything without a valid device
     if (unlikely(m_commonD3DDevice == nullptr)) {
@@ -32,7 +37,7 @@ namespace dxvk {
     const DWORD usage = ConvertD3DUsageFlags(m_desc.dwCaps, m_creationFlags, pool);
 
     // Note: IDirect3DVertexBuffer (D3D6) doesn't have a DISCARD flag
-    m_legacyDiscard = d3dOptions->forceLegacyDiscard &&
+    m_legacyDiscard = d3dOptions->forceLegacyBuffers &&
                       (usage & D3DUSAGE_DYNAMIC) && (usage & D3DUSAGE_WRITEONLY);
 
     d3d9::IDirect3DDevice9* device9 = m_commonD3DDevice->GetD3D9Device();

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../ddraw_include.h"
-#include "../ddraw_wrapped_object.h"
+#include "../ddraw_child_object.h"
 #include "../ddraw_options.h"
 #include "../ddraw_util.h"
 #include "../ddraw_format.h"
@@ -9,20 +9,14 @@
 #include "../ddraw_common_interface.h"
 #include "../d3d_common_interface.h"
 
-#include "../../d3d9/d3d9_bridge.h"
-
 namespace dxvk {
 
-  /**
-  * \brief D3D6 interface implementation
-  */
-  class D3D6Interface final : public DDrawWrappedObject<IUnknown, IDirect3D3> {
+  class D3D6Interface final : public DDrawChildObject<IUnknown, IDirect3D3> {
 
   public:
     D3D6Interface(
           D3DCommonInterface* commonD3DIntf,
           DDrawCommonInterface* commonIntf,
-          Com<IDirect3D3>&& d3d6Intf,
           IUnknown* pParent);
 
     ~D3D6Interface();
@@ -61,13 +55,9 @@ namespace dxvk {
 
   private:
 
-    Com<IDxvkLegacyD3DInterfaceBridge> m_bridge;
-
     Com<D3DCommonInterface>            m_commonD3DIntf;
 
     DDrawCommonInterface*              m_commonIntf = nullptr;
-
-    D3DDEVICEDESC                      m_desc;
 
     Com<D3D5Interface, false>          m_d3d5Intf;
     Com<D3D3Interface, false>          m_d3d3Intf;

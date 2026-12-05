@@ -30,7 +30,6 @@ IDxvkLegacyD3DDeviceBridge : public IUnknown {
   #ifdef DXVK_D3D9_NAMESPACE
     using IDirect3DSurface9 = d3d9::IDirect3DSurface9;
     using D3DFORMAT = d3d9::D3DFORMAT;
-    using D3DPRESENT_PARAMETERS = d3d9::D3DPRESENT_PARAMETERS;
   #endif
 
   /**
@@ -60,11 +59,16 @@ IDxvkLegacyD3DDeviceBridge : public IUnknown {
   virtual uint32_t DetermineInitialTextureMemory() = 0;
 
   /**
-   * \brief Resets the D3D9 swapchain, skipping a general device reset
+   * \brief Updates the D3D9 presentation interval of the implicit swapchain
    *
-   * \param [in] Params D3DPRESENT_PARAMETERS* value to be used
+   * \param [in] presentInterval D3DPRESENT value to be used
    */
-  virtual HRESULT ResetSwapChain(D3DPRESENT_PARAMETERS* Params) = 0;
+  virtual void UpdatePresentInterval(uint32_t presentInterval) = 0;
+
+  /**
+   * \brief Updates the D3D9 window size before a DDraw flip
+   */
+  virtual void UpdateFullScreenWindowSize() = 0;
 
   /**
    * \brief Updates the color key transparency state in D3D9
@@ -111,6 +115,13 @@ IDxvkLegacyD3DInterfaceBridge : public IUnknown {
   virtual void SetD3DCompatibility(DxvkD3DCompatibility d3dCompatibility) const = 0;
 
   /**
+   * \brief Test the current compatibilty level of the D3D9 interface
+   *
+   * \param [in] d3dCompatibility D3D compatibility level to be tested
+   */
+  virtual bool IsD3DCompatible(DxvkD3DCompatibility d3dCompatibility) const = 0;
+
+  /**
    * \brief Retrieves the DXVK configuration
    *
    * \returns The DXVK Config object
@@ -155,7 +166,9 @@ namespace dxvk {
 
     uint32_t DetermineInitialTextureMemory();
 
-    HRESULT ResetSwapChain(D3DPRESENT_PARAMETERS* Params);
+    void UpdatePresentInterval(uint32_t presentInterval);
+
+    void UpdateFullScreenWindowSize();
 
     HRESULT SetColorKeyState(DWORD stage, bool colorKeyState);
 
@@ -186,6 +199,8 @@ namespace dxvk {
             void** ppvObject);
 
     void SetD3DCompatibility(D3DCompatibility d3dCompatibility) const;
+
+    bool IsD3DCompatible(D3DCompatibility d3dCompatibility) const;
 
     const Config* GetConfig() const;
 

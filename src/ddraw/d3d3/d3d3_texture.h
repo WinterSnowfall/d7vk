@@ -7,9 +7,7 @@
 
 namespace dxvk {
 
-  class DDrawCommonInterface;
   class DDrawCommonSurface;
-  class D3DCommonTexture;
 
   class D3D3Texture final : public DDrawWrappedObject<IUnknown, IDirect3DTexture> {
 
@@ -46,8 +44,6 @@ namespace dxvk {
   private:
 
     Com<D3DCommonTexture> m_commonTex;
-
-    DDrawCommonInterface* m_commonIntf = nullptr;
 
   };
 

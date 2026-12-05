@@ -7,26 +7,22 @@
 
 #include "../d3d_common_device.h"
 
-#include "../d3d_multithread.h"
-
-#include "../../d3d9/d3d9_bridge.h"
+#include "../../util/sync/sync_scoped.h"
 
 #include "d3d5_interface.h"
-#include "d3d5_viewport.h"
 
 #include <vector>
 
 namespace dxvk {
 
-  class D3DCommonDevice;
+  class D3DCommonTexture;
   class DDrawCommonInterface;
   class DDrawSurface;
-  class DDrawInterface;
   class D3D3Device;
 
-  /**
-  * \brief D3D5 device implementation
-  */
+  using D3DMultithread = sync::ScopedDeviceLock;
+  using D3DDeviceLock  = sync::ScopedDeviceGuard;
+
   class D3D5Device final : public DDrawChildObject<D3D5Interface, IDirect3DDevice2> {
 
   public:
@@ -34,7 +30,7 @@ namespace dxvk {
           D3DCommonDevice* commonD3DDevice,
           D3D5Interface* pParent,
           GUID deviceGUID,
-          const d3d9::D3DPRESENT_PARAMETERS* pParams9,
+          d3d9::D3DMULTISAMPLE_TYPE multiSampeType9,
           Com<d3d9::IDirect3DDevice9>&& pDevice9,
           DDrawSurface* pRT,
           DWORD CreationFlags9);
@@ -116,7 +112,7 @@ namespace dxvk {
     }
 
     D3DDeviceLock LockDevice() {
-      return m_multithread.AcquireLock();
+      return m_multithread.acquire();
     }
 
     DDrawSurface* GetRenderTarget() const {
@@ -127,24 +123,22 @@ namespace dxvk {
       return m_ds.ptr();
     }
 
-    D3D5Viewport* GetCurrentViewportInternal() const {
-      return m_currentViewport.ptr();
-    }
-
   private:
 
     inline void DDrawDirtySurfaceUpload();
 
-    inline HRESULT SetTextureInternal(DDrawSurface* surface, DWORD textureHandle);
+    inline HRESULT SetTextureInternal(D3DCommonTexture* commonTex, DWORD textureHandle);
 
     inline void RefreshLastUsedDevice() {
-      if (unlikely(m_commonIntf->GetCommonD3DDevice() != m_commonD3DDevice.ptr()))
+      if (unlikely(m_commonD3DDevice != m_commonIntf->GetCommonD3DDevice()))
         m_commonIntf->SetCommonD3DDevice(m_commonD3DDevice.ptr());
     }
 
     inline void HandlePreDrawLegacyProjection(d3d9::IDirect3DDevice9* device9, DWORD drawFlags) {
-      if (likely(m_currentViewport != nullptr)) {
-        m_legacyProjection = m_currentViewport->GetCommonViewport()->GetLegacyProjectionMatrix(drawFlags);
+      D3DViewport* currentViewport = m_commonD3DDevice->GetCurrentViewportInternal();
+
+      if (likely(currentViewport != nullptr)) {
+        m_legacyProjection = currentViewport->GetLegacyProjectionMatrix(drawFlags);
 
         if (m_legacyProjection != nullptr) {
           device9->GetTransform(d3d9::D3DTS_PROJECTION, &m_projectionMatrix);
@@ -164,21 +158,14 @@ namespace dxvk {
 
     DDrawCommonInterface*           m_commonIntf       = nullptr;
 
-    Com<IDxvkLegacyD3DDeviceBridge> m_bridge;
-
     Com<D3D3Device, false>          m_device3;
 
     D3DMultithread                  m_multithread;
-
-    D3DDEVICEDESC2                  m_desc;
 
     Com<DDrawSurface>               m_rt;
     Com<DDrawSurface, false>        m_ds;
 
     Com<DDrawSurface, false>        m_texture;
-
-    Com<D3D5Viewport>               m_currentViewport;
-    std::vector<Com<D3D5Viewport>>  m_viewports;
 
     D3DMATRIX                       m_projectionMatrix = { };
     const D3DMATRIX*                m_legacyProjection = nullptr;

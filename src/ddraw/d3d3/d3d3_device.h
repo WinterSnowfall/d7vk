@@ -6,25 +6,22 @@
 
 #include "../d3d_common_device.h"
 
-#include "../d3d_multithread.h"
-
-#include "../../d3d9/d3d9_bridge.h"
+#include "../../util/sync/sync_scoped.h"
 
 #include "d3d3_interface.h"
-#include "d3d3_viewport.h"
 
 #include <vector>
 #include <unordered_map>
 
 namespace dxvk {
 
-  class D3DCommonDevice;
+  class D3DCommonTexture;
   class DDrawCommonInterface;
   class DDrawSurface;
 
-  /**
-  * \brief D3D3 device implementation
-  */
+  using D3DMultithread = sync::ScopedDeviceLock;
+  using D3DDeviceLock  = sync::ScopedDeviceGuard;
+
   class D3D3Device final : public DDrawChildObject<DDrawSurface, IDirect3DDevice> {
 
   public:
@@ -32,7 +29,7 @@ namespace dxvk {
           D3DCommonDevice* commonD3DDevice,
           DDrawSurface* pParent,
           GUID deviceGUID,
-          const d3d9::D3DPRESENT_PARAMETERS* pParams9,
+          d3d9::D3DMULTISAMPLE_TYPE multiSampeType9,
           Com<d3d9::IDirect3DDevice9>&& pDevice9,
           DWORD CreationFlags9);
 
@@ -91,7 +88,7 @@ namespace dxvk {
     }
 
     D3DDeviceLock LockDevice() {
-      return m_multithread.AcquireLock();
+      return m_multithread.acquire();
     }
 
     DDrawSurface* GetRenderTarget() const {
@@ -102,15 +99,11 @@ namespace dxvk {
       return m_ds.ptr();
     }
 
-    D3D3Viewport* GetCurrentViewportInternal() const {
-      return m_currentViewport.ptr();
-    }
-
   private:
 
     inline void DDrawDirtySurfaceUpload();
 
-    inline HRESULT SetTextureInternal(DDrawSurface* surface, DWORD textureHandle);
+    inline HRESULT SetTextureInternal(D3DCommonTexture* commonTex, DWORD textureHandle);
 
     inline HRESULT SetRenderStateInternal(D3DRENDERSTATETYPE dwRenderStateType, DWORD dwRenderState);
 
@@ -127,19 +120,33 @@ namespace dxvk {
     inline void TextureLoadInternal(D3DTEXTURELOAD* textureLoad, uint16_t count);
 
     inline void RefreshLastUsedDevice() {
-      if (unlikely(m_commonIntf->GetCommonD3DDevice() != m_commonD3DDevice.ptr()))
+      if (unlikely(m_commonD3DDevice != m_commonIntf->GetCommonD3DDevice()))
         m_commonIntf->SetCommonD3DDevice(m_commonD3DDevice.ptr());
+    }
+
+    inline void UpdateExecuteBufferStatus(D3DSTATUS* dsStatus, const bool doClipping, const bool doExtents) {
+      // We don't perform any clipping
+      if (doClipping && (dsStatus->dwFlags & D3DSETSTATUS_STATUS)) {
+        dsStatus->dwFlags &= ~D3DSETSTATUS_STATUS;
+        dsStatus->dwStatus = 0u;
+      }
+      if (doExtents) {
+        D3DViewport* currentViewport = m_commonD3DDevice->GetCurrentViewportInternal();
+        const d3d9::D3DVIEWPORT9* viewport9 = currentViewport->GetD3D9Viewport();
+
+        dsStatus->dwFlags |= D3DSETSTATUS_EXTENTS;
+        dsStatus->drExtent.x1 = viewport9->X;
+        dsStatus->drExtent.y1 = viewport9->Y;
+        dsStatus->drExtent.x2 = viewport9->X + viewport9->Width;
+        dsStatus->drExtent.y2 = viewport9->Y + viewport9->Height;
+      }
     }
 
     Com<D3DCommonDevice>            m_commonD3DDevice;
 
     DDrawCommonInterface*           m_commonIntf       = nullptr;
 
-    Com<IDxvkLegacyD3DDeviceBridge> m_bridge;
-
     D3DMultithread                  m_multithread;
-
-    D3DDEVICEDESC3                  m_desc;
 
     // In D3D3, the RT is the parent of the device
     DDrawSurface*                   m_rt               = nullptr;
@@ -147,14 +154,11 @@ namespace dxvk {
 
     Com<DDrawSurface, false>        m_texture;
 
-    Com<D3D3Viewport>               m_currentViewport;
-    std::vector<Com<D3D3Viewport>>  m_viewports;
-
     D3DSTATS                        m_stats            = { };
 
-    D3DMATRIXHANDLE                 m_worldHandle      = 0;
-    D3DMATRIXHANDLE                 m_viewHandle       = 0;
-    D3DMATRIXHANDLE                 m_projectionHandle = 0;
+    D3DMATRIXHANDLE                 m_worldHandle      = 0u;
+    D3DMATRIXHANDLE                 m_viewHandle       = 0u;
+    D3DMATRIXHANDLE                 m_projectionHandle = 0u;
 
     // Tests have indicated that once created, matrix handles are
     // shared across all devices, regardless of their relation

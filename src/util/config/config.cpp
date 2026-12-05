@@ -1452,9 +1452,11 @@ namespace dxvk {
       { "d3d9.maxFrameRate",                 "-60" },
       { "ddraw.forceLegacyPresent",         "True" },
     }} },
-    /* Blade of Darkness - broken physics         */
+    /* Blade of Darkness - broken physics as well *
+     * as crashing with resolutions above 1080p   */
     { R"(\\Blade\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
+      { "ddraw.forceLegacyModeFilter",      "True" },
     }} },
     /* Hogs of War - Fixes animation speed        */
     { R"(\\warhogs_\.exe$)", {{
@@ -1493,6 +1495,7 @@ namespace dxvk {
      * drastically improves draw performance      */
     { R"(\\Armada\.exe$)", {{
       { "ddraw.forceLegacyPresent",         "True" },
+      { "ddraw.systemMemoryShadow",        "False" },
       { "ddraw.legacyPresentGuard",       "Strict" },
       { "ddraw.forceSWVP",                  "True" },
     }} },
@@ -1512,68 +1515,50 @@ namespace dxvk {
       { "ddraw.forceMultiThreaded",         "True" },
       { "ddraw.managedVertexBuffers",       "True" },
     }} },
-    /* Unreal                                     *
-     * Fixes missing mip map uploads and physics  */
+    /* Unreal - Physics issues above 60 FPS       */
     { R"(\\Unreal\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
-      { "ddraw.autoGenMipMaps",             "True" },
     }} },
-    /* Unreal Tournament                          *
-     * Fixes missing mip map uploads              */
-    { R"(\\UnrealTournament\.exe$)", {{
-      { "ddraw.autoGenMipMaps",             "True" },
-    }} },
-    /* Rune                                       *
-     * Fixes missing mip map uploads and physics  */
+    /* Rune - Physics issues above 60 FPS         */
     { R"(\\Rune\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
-      { "ddraw.autoGenMipMaps",             "True" },
     }} },
-    /* Deus Ex                                    *
-     * Fixes missing mip map uploads and physics  */
+    /* Deus Ex - Physics issues above 60 FPS      */
     { R"(\\DeusEx\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
-      { "ddraw.autoGenMipMaps",             "True" },
     }} },
     /* Clive Barker's Undying                     *
-     * Fixes missing mip map uploads, and broken  *
-     * cutscene playback at high frame rates      */
+     * Fixes broken cutscene timings and audio    */
     { R"(\\Undying\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
-      { "ddraw.autoGenMipMaps",             "True" },
     }} },
     /* X-COM: Enforcer                            *
-     * Fixes missing mip map uploads and physics  */
+     * Physics issues above 60 FPS                */
     { R"(\\XCom\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
-      { "ddraw.autoGenMipMaps",             "True" },
     }} },
     /* The Wheel of Time                          *
-     * Fixes missing mip map uploads, physics     *
-     * and Z-fighting on distant objects          */
+     * Physics issues above 60 FPS and            *
+     * Z-fighting on distant objects              */
     { R"(\\WoT\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
-      { "ddraw.autoGenMipMaps",             "True" },
       { "ddraw.supportD16",                "False" },
     }} },
     /* Harry Potter and the Chamber of Secrets    *
-     * Fixes missing mip map uploads and physics  */
+     * Physics issues above 60 FPS                */
     { R"(\\Harry Potter.*\\system\\Game\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
-      { "ddraw.autoGenMipMaps",             "True" },
     }} },
     /* Harry Potter and the Philosopher's Stone   *
-     * Fixes missing mip map uploads and physics  */
+     * Physics issues above 60 FPS                */
     { R"(\\HP\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
-      { "ddraw.autoGenMipMaps",             "True" },
     }} },
-    /* Messiah - Fixes missing mip map uploads    *
-     * and broken cutscene playback / physics     */
+    /* Messiah                                    *
+     * Fixes broken cutscene playback / physics   */
     { R"(\\MessiahD3D\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
       { "ddraw.emulateFSAA",                "True" },
-      { "ddraw.autoGenMipMaps",             "True" },
     }} },
     /* Might and Magic IX / No One Lives Forever  */
     { R"(\\lithtech\.exe$)", {{
@@ -1628,16 +1613,12 @@ namespace dxvk {
       { "ddraw.legacyPresentGuard",       "Strict" },
     }} },
     /* Need for Speed: Porsche Unleashed          *
-     * Fixes missing mip maps on car models       *
-     * and Z-fighting with projected lights       */
+     * Fixes Z-fighting with projected lights.    *
+     * Disabling overlay support makes the intro  *
+     * videos play back properly.                 */
     { R"(\\(Porsche|nfs5)\.exe$)", {{
-      { "ddraw.autoGenMipMaps",             "True" },
+      { "ddraw.supportOverlays",           "False" },
       { "ddraw.useD16forD24X8",             "True" },
-    }} },
-    /* Star Trek: Deep Space Nine - The Fallen    *
-     * Fixes missing mip map uploads              */
-    { R"(\\DS9\.exe$)", {{
-      { "ddraw.autoGenMipMaps",             "True" },
     }} },
     /* Sacred                                     */
     { R"(\\Sacred\.exe$)", {{
@@ -1683,7 +1664,7 @@ namespace dxvk {
     { R"(\\Radeon'sArk1.3\.exe$)", {{
       { "d3d9.customVendorId",              "1002" },
       { "d3d9.maxFrameRate",                "-480" },
-      { "ddraw.forceLegacyDiscard",         "True" },
+      { "ddraw.forceLegacyBuffers",         "True" },
     }} },
     /* Tribes 2 - Fix odd buffer access patterns  */
     { R"(\\Tribes2\.exe$)", {{
@@ -1703,12 +1684,7 @@ namespace dxvk {
      * and Z-fighting issues on some objects      */
     { R"(\\nerf\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
-      { "ddraw.autoGenMipMaps",             "True" },
       { "ddraw.supportD16",                "False" },
-    }} },
-    /* Space Pirates and Zombies                  */
-    { R"(\\SpazGame\.exe$)", {{
-      { "ddraw.forceLegacyPresent",         "True" },
     }} },
     /* Evolva - Fixes character camera flickers   */
     { R"(\\Evolva\.exe$)", {{
@@ -1731,7 +1707,7 @@ namespace dxvk {
      * geometry without legacy discard behavior   */
     { R"(\\(PoL|polmis)\.exe$)", {{
       { "ddraw.forceLegacyPresent",         "True" },
-      { "ddraw.forceLegacyDiscard",         "True" },
+      { "ddraw.forceLegacyBuffers",         "True" },
     }} },
     /* Praetorians                                *
      * Fixes missing load screen backgrounds      */
@@ -1756,15 +1732,36 @@ namespace dxvk {
       { "ddraw.forceLegacyPresent",         "True" },
       { "ddraw.emulateFrontBuffer",         "True" },
     }} },
+    /* Rage Rally - Works around gamma issues     */
+    { R"(\\Rage Rally\\rally\.exe$)", {{
+      { "ddraw.ignoreGammaRamp",            "True" },
+    }} },
+    /* eRacer - Works around gamma issues         */
+    { R"(\\eRacer\.exe$)", {{
+      { "ddraw.ignoreGammaRamp",            "True" },
+    }} },
+    /* Breath of Fire IV                          *
+     * Works around the game causing window size  *
+     * overrides on any resolution change         */
+    { R"(\\BOF4\.exe$)", {{
+      { "ddraw.forceWindowResize",          "True" },
+    }} },
+    /* Conquest: Frontier Wars                    *
+     * Doesn't work with resolutions above 1080p  */
+    { R"(\\Conquest\.exe$)", {{
+      { "ddraw.forceLegacyModeFilter",      "True" },
+    }} },
 
     /**********************************************/
     /* D3D6 GAMES                                 */
     /**********************************************/
 
     /* Drakan: Order of the Flame                 *
-     * Fixes physics glitches at over 60 FPS      */
+     * Fixes physics glitches at over 60 FPS      *
+     * and depth precision with lens flares       */
     { R"(\\Drakan\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-60" },
+      { "ddraw.useD16forD24X8",             "True" },
     }} },
     /* O.R.B: Off-World Resource Base             */
     { R"(\\orb\.exe$)", {{
@@ -1778,10 +1775,6 @@ namespace dxvk {
     /* Urban Chaos                                */
     { R"(\\fallen\.exe$)", {{
       { "ddraw.forceLegacyPresent",         "True" },
-    }} },
-    /* Redline - Fixes missing weapon mip maps    */
-    { R"(\\Redline\.exe$)", {{
-      { "ddraw.autoGenMipMaps",             "True" },
     }} },
     /* 3DMark 99 (Max) - Enables VSync by default *
      * (probably due to hardware and/or driver    *
@@ -1843,8 +1836,11 @@ namespace dxvk {
       { "ddraw.forceLegacyPresent",         "True" },
       { "ddraw.ignoreGammaRamp",            "True" },
     }} },
-    /* Re-Volt                                    */
+    /* Re-Volt                                    *
+     * Prevents loading screens from being        *
+     * presented by the DDraw swapchain           */
     { R"(\\revolt\.exe$)", {{
+      { "ddraw.forceLegacyPresent",         "True" },
       { "ddraw.emulateFSAA",                "True" },
     }} },
     /* Sea Dogs                                   */
@@ -1877,10 +1873,12 @@ namespace dxvk {
       { "ddraw.managedVertexBuffers",       "True" },
     }} },
     /* Tomb Raider Chronicles                     *
-     * Fixes missing pause screen background      */
+     * Fixes missing pause screen background,     *
+     * and partially broken video playback        */
     { R"(\\PCTomb5\.exe$)", {{
       { "ddraw.forceLegacyPresent",         "True" },
       { "ddraw.emulateFrontBuffer",         "True" },
+      { "ddraw.alternateModeOrdering",      "True" },
     }} },
     /* Prince of Persia 3D                        */
     { R"(\\POP3D(Demo)?\.exe$)", {{
@@ -1972,6 +1970,40 @@ namespace dxvk {
     /* F/A-18E Super Hornet - Works around        *
      * main menu flickers on return from gameplay */
     { R"(\\F18\.exe$)", {{
+      { "ddraw.forceLegacyPresent",         "True" },
+      { "ddraw.emulateFrontBuffer",         "True" },
+    }} },
+    /* Mortyr - Accelerated physics above 40 FPS  */
+    { R"(\\Mortyr\.exe$)", {{
+      { "d3d9.maxFrameRate",                  "40" },
+    }} },
+    /* Earth 2150 : Escape from the Blue Planet   *
+     * Crashes with 16:9 aspect ratio resolutions *
+     * and runaway animation speed above 20 FPS   */
+    { R"(\\Earth2150\.exe$)", {{
+      { "d3d9.maxFrameRate",                 "-30" },
+      { "ddraw.forceLegacyAspectRatio",     "True" },
+    }} },
+    /* Earth 2150: The Moon Project               *
+     * Crashes with 16:9 aspect ratio resolutions *
+     * and runaway animation speed above 20 FPS   */
+    { R"(\\TheMoonProject\.exe$)", {{
+      { "d3d9.maxFrameRate",                 "-30" },
+      { "ddraw.forceLegacyAspectRatio",     "True" },
+    }} },
+    /* Earth 2150: Lost Souls                     *
+     * Crashes with 16:9 aspect ratio resolutions *
+     * and runaway animation speed above 20 FPS   */
+    { R"(\\LostSouls\.exe$)", {{
+      { "d3d9.maxFrameRate",                 "-30" },
+      { "ddraw.forceLegacyAspectRatio",     "True" },
+    }} },
+    /* Earth 2150 & Addons graphic setup utility  */
+    { R"(\\Earth 2150.*\\Setup.exe$)", {{
+      { "ddraw.forceLegacyAspectRatio",     "True" },
+    }} },
+    /* Gabriel Knight 3                           */
+    { R"(\\GK3\.exe$)", {{
       { "ddraw.forceLegacyPresent",         "True" },
       { "ddraw.emulateFrontBuffer",         "True" },
     }} },
@@ -2075,19 +2107,61 @@ namespace dxvk {
     { R"(\\frogger\.exe$)", {{
       { "d3d9.maxFrameRate",                 "-25" },
     }} },
+    /* Redline Racer                              *
+     * Fixes texture LOD issues caused by the     *
+     * game resorting to a high positive bias     */
+    { R"(\\rlr_d3d\.exe$)", {{
+      { "ddraw.inverseLodBiasScale",        "True" },
+    }} },
+    /* The Fifth Element                          */
+    { R"(\\(The )?Fifth.*\\Pc\.exe$)", {{
+      { "ddraw.forceLegacyPresent",         "True" },
+    }} },
+    /* X-COM: Interceptor                         *
+     * Prevents crashing on mission start         */
+    { R"(\\Interceptor\.exe$)", {{
+      { "ddraw.legacyDeviceNames",          "True" },
+    }} },
+    /* Turok: Dinosaur Hunter                     */
+    { R"(\\Turok\.exe$)", {{
+      { "ddraw.legacyDeviceNames",          "True" },
+    }} },
+    /* Turok 2: Seeds of Evil                     */
+    { R"(\\Turok2(MP)?\.exe$)", {{
+      { "ddraw.legacyDeviceNames",          "True" },
+    }} },
 
     /**********************************************/
     /* D3D3 GAMES                                 */
     /**********************************************/
 
+    /* Forsaken                                   *
+     * Fixes missing loading screen backgrounds   */
+    { R"(\\ForsakenHW\.exe$)", {{
+      { "ddraw.forceLegacyPresent",         "True" },
+    }} },
     /* Resident Evil                              *
      * Fixes black lines in the background image  */
     { R"(\\ResidentEvil\.exe$)", {{
       { "ddraw.alternatePixelCenter",     "Legacy" },
     }} },
-    /* Star Trek: Starfleet Academy               */
+    /* Star Trek: Starfleet Academy               *
+     * Works around a game bug that releases      *
+     * VRAM textures if it detects too much       *
+     * remaining free texture memory              */
     { R"(\\sfad3d\.exe$)", {{
       { "ddraw.forceLegacyPresent",         "True" },
+      { "ddraw.reportFreeTextureMemory",   "False" },
+    }} },
+    /* Moto Racer                                 *
+     * Won't start unless we report a 16-bit mode */
+    { R"(\\Moto Racer\\game\.exe$)", {{
+      { "ddraw.mask32BitModes",             "True" },
+    }} },
+    /* Take No Prisoners                          *
+     * Gets rid of a 256 color warning on startup */
+    { R"(\\tnp\.exe$)", {{
+      { "ddraw.report8BitMode",             "True" },
     }} },
 
   }};

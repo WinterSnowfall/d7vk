@@ -3,8 +3,6 @@
 #include "d3d7_device.h"
 #include "d3d7_buffer.h"
 
-#include "../d3d_multithread.h"
-
 #include "../ddraw7/ddraw7_interface.h"
 #include "../ddraw7/ddraw7_surface.h"
 
@@ -13,28 +11,29 @@ namespace dxvk {
   D3D7Interface::D3D7Interface(
         D3DCommonInterface* commonD3DIntf,
         DDrawCommonInterface* commonIntf,
-        Com<IDirect3D7>&& d3d7IntfProxy,
         IUnknown* pParent)
-    : DDrawWrappedObject<IUnknown, IDirect3D7>(pParent, std::move(d3d7IntfProxy))
+    : DDrawChildObject<IUnknown, IDirect3D7>(pParent)
     , m_commonD3DIntf ( commonD3DIntf )
     , m_commonIntf ( commonIntf ) {
-    if (m_commonD3DIntf == nullptr)
-      m_commonD3DIntf = new D3DCommonInterface();
+    if (m_commonD3DIntf == nullptr) {
+      Com<d3d9::IDirect3D9> d3d9Intf = d3d9::Direct3DCreate9(D3D_SDK_VERSION);
+      if (unlikely(d3d9Intf == nullptr))
+        throw DxvkError("D3D7Interface: ERROR! Failed to create the D3D9 interface!");
 
-    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
-    // Retrieve and cache the base capabilities
-    m_desc = GetD3D7BaseCaps(d3dOptions);
+      // Get the bridge interface to D3D9
+      Com<IDxvkLegacyD3DInterfaceBridge> intfBridgeInst;
+      HRESULT hr = d3d9Intf->QueryInterface(__uuidof(IDxvkLegacyD3DInterfaceBridge), reinterpret_cast<void**>(&intfBridgeInst));
+      if (unlikely(FAILED(hr)))
+        throw DxvkError("D3D7Interface: ERROR! Failed to get D3D9 Bridge. d3d9.dll might not be DXVK!");
 
-    d3d9::IDirect3D9* d3d9Intf = m_commonD3DIntf->GetD3D9Interface();
-
-    // Get the bridge interface to D3D9
-    if (unlikely(FAILED(d3d9Intf->QueryInterface(__uuidof(IDxvkLegacyD3DInterfaceBridge), reinterpret_cast<void**>(&m_bridge))))) {
-      throw DxvkError("D3D7Interface: ERROR! Failed to get D3D9 Bridge. d3d9.dll might not be DXVK!");
+      m_commonD3DIntf = new D3DCommonInterface(std::move(d3d9Intf), std::move(intfBridgeInst));
     }
 
     m_commonD3DIntf->SetD3D7Interface(this);
 
-    m_bridge->SetD3DCompatibility(D3DCompatibility::D3D7);
+    IDxvkLegacyD3DInterfaceBridge* intfBridge = m_commonD3DIntf->GetD3D9InterfaceBridge();
+
+    intfBridge->SetD3DCompatibility(D3DCompatibility::D3D7);
   }
 
   D3D7Interface::~D3D7Interface() {
@@ -84,8 +83,8 @@ namespace dxvk {
       return m_parent->QueryInterface(riid, ppvObject);
     }
 
-    if (likely(riid == __uuidof(IUnknown) ||
-               riid == __uuidof(IDirect3D7))) {
+    if (likely(riid == __uuidof(IUnknown)
+            || riid == __uuidof(IDirect3D7))) {
       *ppvObject = ref(this);
       return S_OK;
     }
@@ -101,57 +100,76 @@ namespace dxvk {
 
     const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
 
-    // Ideally we should take all the adapters into account, however
-    // D3D7 supports one RGB (software emulation) device, one HAL device,
-    // and one HAL T&L device, all indentified via GUIDs
-
     // Note: The enumeration order seems to matter for some applications,
     // such as (The) Summoner, so always report RGB first, then HAL, then T&L HAL
 
     HRESULT hr;
 
+    // Tests have shown all returned variables and structs are expected
+    // to remain valid even after the enumeration completes. Moreover,
+    // some applications may choose to overwrite various elements in place,
+    // such as the device name/description, and reuse those strings.
+
     // Software emulation, this is expected to be exposed
-    D3DDEVICEDESC7 desc7RGB = m_desc;
+    static char deviceDescRGB[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static char deviceNameRGB[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static D3DDEVICEDESC7 desc7DeviceRGB;
+
+    D3DDEVICEDESC7 desc7RGB = GetD3D7BaseCaps(d3dOptions);
     ApplyD3D7DeviceCaps(&desc7RGB, IID_IDirect3DRGBDevice);
+
     if (likely(!d3dOptions->legacyDeviceNames)) {
-      static char deviceDescRGB[100] = "D7VK RGB";
-      static char deviceNameRGB[100] = "D7VK RGB";
-      hr = cb(&deviceDescRGB[0], &deviceNameRGB[0], &desc7RGB, ctx);
+      CopyToStringArrayAndPad(deviceDescRGB, "D7VK RGB");
+      CopyToStringArrayAndPad(deviceNameRGB, "D7VK RGB");
     } else {
-      static char legacyDeviceDescRGB[100] = "RGB Emulation";
-      static char legacyDeviceNameRGB[100] = "RGB Emulation";
-      hr = cb(&legacyDeviceDescRGB[0], &legacyDeviceNameRGB[0], &desc7RGB, ctx);
+      CopyToStringArrayAndPad(deviceDescRGB, "RGB Emulation");
+      CopyToStringArrayAndPad(deviceNameRGB, "RGB Emulation");
     }
+    desc7DeviceRGB = desc7RGB;
+
+    hr = cb(&deviceDescRGB[0], &deviceNameRGB[0], &desc7DeviceRGB, ctx);
     if (hr != D3DENUMRET_OK)
       return D3D_OK;
 
     // Hardware acceleration (no T&L)
-    D3DDEVICEDESC7 desc7HAL = m_desc;
+    static char deviceDescHAL[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static char deviceNameHAL[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static D3DDEVICEDESC7 desc7DeviceHAL;
+
+    D3DDEVICEDESC7 desc7HAL = GetD3D7BaseCaps(d3dOptions);
     ApplyD3D7DeviceCaps(&desc7HAL, IID_IDirect3DHALDevice);
+
     if (likely(!d3dOptions->legacyDeviceNames)) {
-      static char deviceDescHAL[100] = "D7VK HAL";
-      static char deviceNameHAL[100] = "D7VK HAL";
-      hr = cb(&deviceDescHAL[0], &deviceNameHAL[0], &desc7HAL, ctx);
+      CopyToStringArrayAndPad(deviceDescHAL, "D7VK HAL");
+      CopyToStringArrayAndPad(deviceNameHAL, "D7VK HAL");
     } else {
-      static char legacyDeviceDescHAL[100] = "Direct3D HAL";
-      static char legacyDeviceNameHAL[100] = "Direct3D HAL";
-      hr = cb(&legacyDeviceDescHAL[0], &legacyDeviceNameHAL[0], &desc7HAL, ctx);
+      CopyToStringArrayAndPad(deviceDescHAL, "Direct3D HAL");
+      CopyToStringArrayAndPad(deviceNameHAL, "Direct3D HAL");
     }
+    desc7DeviceHAL = desc7HAL;
+
+    hr = cb(&deviceDescHAL[0], &deviceNameHAL[0], &desc7DeviceHAL, ctx);
     if (hr != D3DENUMRET_OK)
       return D3D_OK;
 
     // Hardware acceleration with T&L
-    D3DDEVICEDESC7 desc7TNL = m_desc;
+    static char deviceDescTNL[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static char deviceNameTNL[MAX_ENUM_DEVICES_IDENTIFIER_STRING];
+    static D3DDEVICEDESC7 desc7DeviceTNL;
+
+    D3DDEVICEDESC7 desc7TNL = GetD3D7BaseCaps(d3dOptions);
     ApplyD3D7DeviceCaps(&desc7TNL, IID_IDirect3DTnLHalDevice);
+
     if (likely(!d3dOptions->legacyDeviceNames)) {
-      static char deviceDescTNL[100] = "D7VK T&L HAL";
-      static char deviceNameTNL[100] = "D7VK T&L HAL";
-      hr = cb(&deviceDescTNL[0], &deviceNameTNL[0], &desc7TNL, ctx);
+      CopyToStringArrayAndPad(deviceDescTNL, "D7VK T&L HAL");
+      CopyToStringArrayAndPad(deviceNameTNL, "D7VK T&L HAL");
     } else {
-      static char legacyDeviceDescTNL[100] = "Direct3D T&L HAL";
-      static char legacyDeviceNameTNL[100] = "Direct3D T&L HAL";
-      hr = cb(&legacyDeviceDescTNL[0], &legacyDeviceNameTNL[0], &desc7TNL, ctx);
+      CopyToStringArrayAndPad(deviceDescTNL, "Direct3D T&L HAL");
+      CopyToStringArrayAndPad(deviceNameTNL, "Direct3D T&L HAL");
     }
+    desc7DeviceTNL = desc7TNL;
+
+    hr = cb(&deviceDescTNL[0], &deviceNameTNL[0], &desc7DeviceTNL, ctx);
     if (hr != D3DENUMRET_OK)
       return D3D_OK;
 
@@ -166,6 +184,19 @@ namespace dxvk {
 
     if (unlikely(surface == nullptr))
       return DDERR_INVALIDPARAMS;
+
+    Com<DDraw7Surface> rt7;
+    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(surface))) {
+      Logger::err("D3D7Interface::CreateDevice: Unwrapped surface passed as RT");
+      return DDERR_UNSUPPORTED;
+    } else {
+      rt7 = static_cast<DDraw7Surface*>(surface);
+    }
+
+    // Clean up any previous device use, otherwise we can end up blitting
+    // on stale images from D3D9, as is observed in the case of 3DMark 2000.
+    // This is only relevant in the context of later swapchain resets.
+    rt7->GetCommonSurface()->RefreshD3DDevice();
 
     const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
 
@@ -209,57 +240,42 @@ namespace dxvk {
     const IID rclsidOverride = halFallback ? IID_IDirect3DHALDevice :
                                rgbFallback ? IID_IDirect3DRGBDevice : rclsid;
 
-    HWND hWnd = m_commonIntf->GetHWND();
-    // Needed to sometimes safely skip intro playback on legacy devices
-    if (unlikely(hWnd == nullptr)) {
-      Logger::debug("D3D7Interface::CreateDevice: HWND is NULL");
-    }
-
-    Com<DDraw7Surface> rt7;
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(surface))) {
-      Logger::err("D3D7Interface::CreateDevice: Unwrapped surface passed as RT");
-      return DDERR_UNSUPPORTED;
-    } else {
-      rt7 = static_cast<DDraw7Surface*>(surface);
-    }
-
-    HRESULT hrRT = rt7->GetCommonSurface()->ValidateRTUsage7(isHALOrTNLHALDevice, true);
-    if (unlikely(FAILED(hrRT)))
-      return hrRT;
-
-    Com<IDirect3DDevice7> d3d7DeviceProxy;
-    HRESULT hr = m_proxy->CreateDevice(rclsidOverride, rt7->GetShadowOrProxied(), &d3d7DeviceProxy);
-    if (unlikely(FAILED(hr))) {
-      Logger::warn("D3D7Interface::CreateDevice: Failed to create the proxy device");
+    HRESULT hr = rt7->GetCommonSurface()->ValidateRTUsage7(isHALOrTNLHALDevice, true);
+    if (unlikely(FAILED(hr)))
       return hr;
-    }
 
     DDSURFACEDESC2 desc;
     desc.dwSize = sizeof(DDSURFACEDESC2);
     surface->GetSurfaceDesc(&desc);
 
     DWORD backBufferWidth  = desc.dwWidth;
-    DWORD BackBufferHeight = desc.dwHeight;
+    DWORD backBufferHeight = desc.dwHeight;
+    RECT presentRect = { };
 
-    if (likely(d3dOptions->backBufferResize)) {
-      const bool exclusiveMode = m_commonIntf->GetCooperativeLevel() & DDSCL_EXCLUSIVE;
+    const DWORD cooperativeLevel = m_commonIntf->GetCooperativeLevel();
 
-      // Ignore any mode size dimensions when in windowed present mode
-      if (exclusiveMode) {
-        DDrawModeSize* modeSize = m_commonIntf->GetModeSize();
-        // Wayland apparently needs this for somewhat proper back buffer sizing
-        if ((modeSize->width  && modeSize->width  < desc.dwWidth)
-         || (modeSize->height && modeSize->height < desc.dwHeight)) {
-          Logger::info("D3D7Interface::CreateDevice: Enforcing mode dimensions");
-          backBufferWidth  = modeSize->width;
-          BackBufferHeight = modeSize->height;
+    // Ignore any mode size dimensions when in windowed present mode
+    if (d3dOptions->backBufferResize && (cooperativeLevel & DDSCL_EXCLUSIVE)) {
+      DDrawModeSize* modeSize = m_commonIntf->GetModeSize();
+      // Wayland apparently needs this for somewhat proper back buffer sizing
+      if ((modeSize->width  && modeSize->width  < desc.dwWidth)
+       || (modeSize->height && modeSize->height < desc.dwHeight)) {
+        Logger::warn("D3D7Interface::CreateDevice: Back buffer resizing has known limitations");
+
+        // Note: The DDraw surface will remain larger than our back buffer,
+        // which will cause issues on any locks and blits done to it...
+        backBufferWidth  = modeSize->width;
+        backBufferHeight = modeSize->height;
+
+        if (d3dOptions->preserveAspectRatio) {
+          GetCenteredRect(&presentRect, desc.dwWidth, desc.dwHeight, modeSize->width, modeSize->height);
+        } else {
+          GetStretchedRect(&presentRect, desc.dwWidth, desc.dwHeight);
         }
       }
     }
 
     const d3d9::D3DFORMAT backBufferFormat = ConvertFormat(desc.ddpfPixelFormat);
-
-    const DWORD cooperativeLevel = m_commonIntf->GetCooperativeLevel();
 
     if ((cooperativeLevel & DDSCL_MULTITHREADED) || d3dOptions->forceMultiThreaded) {
       Logger::info("D3D7Interface::CreateDevice: Using thread safe runtime synchronization");
@@ -283,12 +299,16 @@ namespace dxvk {
                                                       m_commonD3DIntf->GetMultiSampleType(backBufferFormat) :
                                                       d3d9::D3DMULTISAMPLE_NONE;
 
+    HWND hWnd = m_commonIntf->GetHWND();
+    if (unlikely(hWnd == nullptr))
+      Logger::debug("D3D7Interface::CreateDevice: HWND is NULL");
+
     // Always appears to be enabled when running in non-exclusive mode
     const bool vBlankStatus = m_commonIntf->GetWaitForVBlank();
 
     d3d9::D3DPRESENT_PARAMETERS params;
     params.BackBufferWidth    = backBufferWidth;
-    params.BackBufferHeight   = BackBufferHeight;
+    params.BackBufferHeight   = backBufferHeight;
     params.BackBufferFormat   = backBufferFormat;
     params.BackBufferCount    = backBufferCount;
     params.MultiSampleType    = multiSampleType; // Controlled through D3DRENDERSTATE_ANTIALIAS
@@ -301,6 +321,15 @@ namespace dxvk {
     params.Flags                      = D3DPRESENTFLAG_LOCKABLE_BACKBUFFER; // Needed for back buffer locks
     params.FullScreen_RefreshRateInHz = 0; // We'll get the right mode/refresh rate set by DDraw, just play along
     params.PresentationInterval       = vBlankStatus ? D3DPRESENT_INTERVAL_DEFAULT : D3DPRESENT_INTERVAL_IMMEDIATE;
+
+    // Validate that the underlying interface is indeed operating
+    // on the proper compatibility level before creating a D3D9 device,
+    // since games may create a variety of D3D interfaces before deciding
+    // which interface version to actually create a device from
+    IDxvkLegacyD3DInterfaceBridge* intfBridge = m_commonD3DIntf->GetD3D9InterfaceBridge();
+    if (unlikely(!intfBridge->IsD3DCompatible(D3DCompatibility::D3D7)
+               || intfBridge->IsD3DCompatible(D3DCompatibility::D3D6)))
+      intfBridge->SetD3DCompatibility(D3DCompatibility::D3D7);
 
     Com<d3d9::IDirect3DDevice9> device9;
     hr = m_commonD3DIntf->GetD3D9Interface()->CreateDevice(
@@ -317,18 +346,21 @@ namespace dxvk {
       return hr;
     }
 
-    try{
-      Com<D3D7Device> device7 = new D3D7Device(nullptr, std::move(d3d7DeviceProxy), this,
-                                               rclsidOverride, &params, std::move(device9),
-                                               rt7.ptr(), deviceCreationFlags9);
+    try {
+      Com<D3D7Device> device7 = new D3D7Device(nullptr, this, rclsidOverride, multiSampleType,
+                                               std::move(device9), rt7.ptr(), deviceCreationFlags9);
 
       // Set the common device on the common interface
       m_commonIntf->SetCommonD3DDevice(device7->GetCommonD3DDevice());
       // Now that we have a valid common D3D device on the DDraw interface,
       // we can initialize the render target and depth stencil (if any)
       hr = device7->InitializeRTAndDS();
-      if (unlikely(FAILED(hr)))
+      if (unlikely(FAILED(hr))) {
+        Logger::err("D3D7Interface::CreateDevice: Failed to initialize the render target");
         return hr;
+      }
+
+      device7->GetCommonD3DDevice()->SetPresentRect(&presentRect);
 
       *ppd3dDevice = device7.ref();
     } catch (const DxvkError& e) {
@@ -354,6 +386,25 @@ namespace dxvk {
     if (unlikely(lpEnumCallback == nullptr))
       return DDERR_INVALIDPARAMS;
 
+    d3d9::IDirect3D9* d3d9Intf = m_commonD3DIntf->GetD3D9Interface();
+
+    // Check for actual depth format support on the adapter, as some ARM/Android drivers might be iffy
+    const bool supportsD16   = SUCCEEDED(d3d9Intf->CheckDeviceFormat(0, d3d9::D3DDEVTYPE_HAL,
+                                                                     d3d9::D3DFMT_X8R8G8B8, // Adapter format, shouldn't matter here
+                                                                     D3DUSAGE_DEPTHSTENCIL,
+                                                                     d3d9::D3DRTYPE_SURFACE,
+                                                                     d3d9::D3DFMT_D16));
+    const bool supportsD24X8 = SUCCEEDED(d3d9Intf->CheckDeviceFormat(0, d3d9::D3DDEVTYPE_HAL,
+                                                                     d3d9::D3DFMT_X8R8G8B8, // Adapter format, shouldn't matter here
+                                                                     D3DUSAGE_DEPTHSTENCIL,
+                                                                     d3d9::D3DRTYPE_SURFACE,
+                                                                     d3d9::D3DFMT_D24X8));
+    const bool supportsD24S8 = SUCCEEDED(d3d9Intf->CheckDeviceFormat(0, d3d9::D3DDEVTYPE_HAL,
+                                                                     d3d9::D3DFMT_X8R8G8B8, // Adapter format, shouldn't matter here
+                                                                     D3DUSAGE_DEPTHSTENCIL,
+                                                                     d3d9::D3DRTYPE_SURFACE,
+                                                                     d3d9::D3DFMT_D24S8));
+
     const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
 
     // There are just 3 supported depth stencil formats to worry about
@@ -361,7 +412,7 @@ namespace dxvk {
     DDPIXELFORMAT depthFormat;
     HRESULT hr;
 
-    if (likely(d3dOptions->supportD16)) {
+    if (likely(d3dOptions->supportD16 && supportsD16)) {
       depthFormat = GetZBufferFormat(d3d9::D3DFMT_D16);
       hr = lpEnumCallback(&depthFormat, lpContext);
       if (unlikely(hr != D3DENUMRET_OK))
@@ -371,37 +422,43 @@ namespace dxvk {
     // Apparently some games expect D3DFMT_D24X8 to have a 24-bit
     // dwZBufferBitDepth, so we have to enumerate both variants.
     // According to Wine tests, Windows Vista and newer also enumerate both.
-    depthFormat = GetZBufferFormat(d3d9::D3DFMT_D24X8);
-    depthFormat.dwZBufferBitDepth = 24;
-    hr = lpEnumCallback(&depthFormat, lpContext);
-    if (unlikely(hr != D3DENUMRET_OK))
-      return D3D_OK;
+    if (likely(supportsD24X8)) {
+      depthFormat = GetZBufferFormat(d3d9::D3DFMT_D24X8);
+      depthFormat.dwZBufferBitDepth = 24;
+      hr = lpEnumCallback(&depthFormat, lpContext);
+      if (unlikely(hr != D3DENUMRET_OK))
+        return D3D_OK;
+    }
 
     // Expendable relies on having only the 24-bit dwZBufferBitDepth variant
     // of D3DFMT_D24X8 enumerated in order to have working projected shadows
     if (likely(d3dOptions->support32BitDepth)) {
-      depthFormat = GetZBufferFormat(d3d9::D3DFMT_D24X8);
-      hr = lpEnumCallback(&depthFormat, lpContext);
-      if (unlikely(hr != D3DENUMRET_OK))
-        return D3D_OK;
+      if (likely(supportsD24X8)) {
+        depthFormat = GetZBufferFormat(d3d9::D3DFMT_D24X8);
+        hr = lpEnumCallback(&depthFormat, lpContext);
+        if (unlikely(hr != D3DENUMRET_OK))
+          return D3D_OK;
+      }
 
-      depthFormat = GetZBufferFormat(d3d9::D3DFMT_D24S8);
-      hr = lpEnumCallback(&depthFormat, lpContext);
-      if (unlikely(hr != D3DENUMRET_OK))
-        return D3D_OK;
+      if (likely(supportsD24S8)) {
+        depthFormat = GetZBufferFormat(d3d9::D3DFMT_D24S8);
+        hr = lpEnumCallback(&depthFormat, lpContext);
+        if (unlikely(hr != D3DENUMRET_OK))
+          return D3D_OK;
+      }
     }
 
     return D3D_OK;
   }
 
   HRESULT STDMETHODCALLTYPE D3D7Interface::EvictManagedTextures() {
-    HRESULT hr = m_proxy->EvictManagedTextures();
+    HRESULT hr = m_commonD3DIntf->EvictManagedTextures(m_commonIntf);
     if (unlikely(FAILED(hr)))
       return hr;
 
-    D3DCommonDevice* commonDevice = m_commonIntf->GetCommonD3DDevice();
-    if (likely(commonDevice != nullptr)) {
-      d3d9::IDirect3DDevice9* d3d9Device = commonDevice->GetD3D9Device();
+    D3DCommonDevice* commonD3DDevice = m_commonIntf->GetCommonD3DDevice();
+    if (likely(commonD3DDevice != nullptr)) {
+      d3d9::IDirect3DDevice9* d3d9Device = commonD3DDevice->GetD3D9Device();
 
       // Note: This doesn't do anything in the D3D9 backend at the moment
       hr = d3d9Device->EvictManagedResources();

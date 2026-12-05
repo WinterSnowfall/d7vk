@@ -927,6 +927,11 @@ namespace dxvk {
 
     HRESULT ResetState(D3DPRESENT_PARAMETERS* pPresentationParameters);
 
+    // DDraw-driven presentation can update the present interval on each present
+    void UpdatePresentInterval(uint32_t presentInterval);
+
+    void UpdateFullScreenWindowSize();
+
     HRESULT SetColorKeyState(DWORD stage, bool colorKeyState) {
       if (unlikely(m_useColorKey[stage] != colorKeyState)) {
         m_useColorKey[stage] = colorKeyState;

@@ -13,22 +13,38 @@
 #include "d3d5/d3d5_device.h"
 #include "d3d3/d3d3_device.h"
 
+#include <algorithm>
+
 namespace dxvk {
 
   D3DCommonDevice::D3DCommonDevice(
         DDrawCommonInterface* commonIntf,
+        Com<d3d9::IDirect3DDevice9>&& device9,
+        Com<IDxvkLegacyD3DDeviceBridge>&& deviceBridge,
         GUID deviceGUID,
-        const d3d9::D3DPRESENT_PARAMETERS* pParams9,
+        d3d9::D3DMULTISAMPLE_TYPE multiSampeType9,
         DWORD creationFlags9)
-    : m_commonIntf     ( commonIntf )
-    , m_deviceGUID     ( deviceGUID )
-    , m_params9        ( *pParams9 )
-    , m_creationFlags9 ( creationFlags9 ) {
+    : m_commonIntf      ( commonIntf )
+    , m_deviceGUID      ( deviceGUID )
+    , m_multiSampeType9 ( multiSampeType9 )
+    , m_creationFlags9  ( creationFlags9 )
+    , m_device9         ( std::move(device9) )
+    , m_bridge          ( std::move(deviceBridge) ) {
   }
 
   D3DCommonDevice::~D3DCommonDevice() {
+    // Dissasociate every bound viewport from this device
+    for (auto& viewport : m_viewports) {
+      viewport->SetCommonD3DDevice(nullptr);
+    }
+
     if (m_commonIntf->GetCommonD3DDevice() == this)
       m_commonIntf->SetCommonD3DDevice(nullptr);
+  }
+
+  HRESULT STDMETHODCALLTYPE D3DCommonDevice::QueryInterface(REFIID riid, void** ppvObject) {
+    *ppvObject = ref(this);
+    return S_OK;
   }
 
   D3DCommonInterface* D3DCommonDevice::GetCommonD3DInterface() const {
@@ -44,17 +60,6 @@ namespace dxvk {
     }
 
     return nullptr;
-  }
-
-  // D3D5/3 has no way of disabling/re-enabling VSync, so skip the D3D5/3 devices
-  HRESULT D3DCommonDevice::ResetD3D9Swapchain(d3d9::D3DPRESENT_PARAMETERS* params) {
-    if (m_device7 != nullptr) {
-      return m_device7->ResetD3D9Swapchain(params);
-    } else if (m_device6 != nullptr) {
-      return m_device6->ResetD3D9Swapchain(params);
-    }
-
-    return DDERR_UNSUPPORTED;
   }
 
   DDrawSurface* D3DCommonDevice::GetCurrentRenderTarget() const {
@@ -122,6 +127,69 @@ namespace dxvk {
     } else if (m_device3 != nullptr) {
       m_device3->UpdateSurfaceDirtyTracking(dirtyRenderTarget, dirtyDepthStencil, dirtyPrimarySurface);
     }
+  }
+
+  HRESULT D3DCommonDevice::GetClipStatusCommon(D3DCLIPSTATUS* clip_status) {
+    d3d9::D3DVIEWPORT9 viewport9;
+    HRESULT hr = m_device9->GetViewport(&viewport9);
+    if (unlikely(FAILED(hr)))
+      return DDERR_INVALIDPARAMS;
+
+    clip_status->dwFlags = D3DCLIPSTATUS_EXTENTS2;
+    clip_status->dwStatus = 0u;
+    clip_status->minx = viewport9.X;
+    clip_status->maxx = viewport9.X + viewport9.Width;
+    clip_status->miny = viewport9.Y;
+    clip_status->maxy = viewport9.Y + viewport9.Height;
+    clip_status->minz = 0.0f;
+    clip_status->maxz = 0.0f;
+
+    return D3D_OK;
+  }
+
+  HRESULT D3DCommonDevice::AddViewportCommon(D3DViewport *viewport) {
+    auto it = std::find(m_viewports.begin(), m_viewports.end(), viewport);
+    if (unlikely(it != m_viewports.end())) {
+      Logger::warn("D3DCommonDevice::AddViewportCommon: Pre-existing viewport found");
+    } else {
+      m_viewports.push_back(viewport);
+      viewport->SetCommonD3DDevice(this);
+    }
+
+    return D3D_OK;
+  }
+
+  HRESULT D3DCommonDevice::DeleteViewportCommon(D3DViewport* viewport) {
+    auto it = std::find(m_viewports.begin(), m_viewports.end(), viewport);
+    if (likely(it != m_viewports.end())) {
+      viewport->SetCommonD3DDevice(nullptr);
+      // Clear the current viewport if it is deleted from the device
+      if (m_currentViewport == viewport)
+        m_currentViewport = nullptr;
+      m_viewports.erase(it);
+    } else {
+      Logger::warn("D3DCommonDevice::DeleteViewportCommon: Viewport not found");
+    }
+
+    return D3D_OK;
+  }
+
+  HRESULT D3DCommonDevice::NextViewportCommon(D3DViewport* viewport, D3DViewport** nextViewport, DWORD flags) {
+    if (flags & D3DNEXT_HEAD) {
+      if (likely(m_viewports.size() > 0))
+        *nextViewport = m_viewports.front().ref();
+    } else if (flags & D3DNEXT_NEXT) {
+      if (unlikely(nextViewport == nullptr))
+        return DDERR_INVALIDPARAMS;
+
+      if (likely(m_viewports.size() > 0))
+        Logger::warn("D3DCommonDevice::NextViewportCommon: Unimplemented D3DNEXT_NEXT flag");
+    } else if (flags & D3DNEXT_TAIL) {
+      if (likely(m_viewports.size() > 0))
+        *nextViewport = m_viewports.back().ref();
+    }
+
+    return D3D_OK;
   }
 
 }

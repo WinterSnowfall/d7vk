@@ -1,5 +1,6 @@
 #include "d3d6_device.h"
 
+#include "../d3d_viewport.h"
 #include "../d3d_common_material.h"
 #include "../ddraw_common_interface.h"
 
@@ -11,15 +12,13 @@
 #include "../ddraw/ddraw_surface.h"
 #include "../ddraw4/ddraw4_surface.h"
 
-#include <algorithm>
-
 namespace dxvk {
 
   D3D6Device::D3D6Device(
         D3DCommonDevice* commonD3DDevice,
         D3D6Interface* pParent,
         GUID deviceGUID,
-        const d3d9::D3DPRESENT_PARAMETERS* pParams9,
+        d3d9::D3DMULTISAMPLE_TYPE multiSampeType9,
         Com<d3d9::IDirect3DDevice9>&& pDevice9,
         DDraw4Surface* pSurface,
         DWORD CreationFlags9)
@@ -35,23 +34,33 @@ namespace dxvk {
       throw DxvkError("D3D6Device: ERROR! Failed to retrieve the common interface!");
     }
 
-    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
-    // Retrieve and cache the device capabilities
-    m_desc = GetD3D6BaseCaps(d3dOptions);
-    ApplyD3D6DeviceCaps(&m_desc, deviceGUID);
-
-    d3d9::IDirect3DDevice9* device9;
+    d3d9::IDirect3DDevice9* device9 = nullptr;
 
     if (likely(m_commonD3DDevice == nullptr)) {
-      m_commonD3DDevice = new D3DCommonDevice(m_commonIntf, deviceGUID, pParams9, CreationFlags9);
+      const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
 
-      m_commonD3DDevice->SetD3D9Device(std::move(pDevice9));
+      // Get the bridge interface to D3D9
+      Com<IDxvkLegacyD3DDeviceBridge> deviceBridgeInst;
+      HRESULT hr = pDevice9->QueryInterface(__uuidof(IDxvkLegacyD3DDeviceBridge), reinterpret_cast<void**>(&deviceBridgeInst));
+      if (unlikely(FAILED(hr)))
+        throw DxvkError("D3D6Device: ERROR! Failed to get D3D9 Bridge. d3d9.dll might not be DXVK!");
+
+      m_commonD3DDevice = new D3DCommonDevice(m_commonIntf, std::move(pDevice9), std::move(deviceBridgeInst),
+                                              deviceGUID, multiSampeType9, CreationFlags9);
+
       device9 = m_commonD3DDevice->GetD3D9Device();
 
       if (unlikely(d3dOptions->emulateFSAA == FSAAEmulation::Forced)) {
-        Logger::warn("D3D6Device: Force enabling AA");
+        Logger::warn("D3D6Device: Force enabling FSAA emulation may introduce artifacting");
         device9->SetRenderState(d3d9::D3DRS_MULTISAMPLEANTIALIAS, TRUE);
       }
+
+      IDxvkLegacyD3DDeviceBridge* deviceBridge = m_commonD3DDevice->GetD3D9DeviceBridge();
+      m_commonD3DDevice->SetTotalTextureMemory(deviceBridge->DetermineInitialTextureMemory());
+      // Update D3D9 legacy light state
+      deviceBridge->SetLegacyLightsState(true);
+      // Update D3D9 alternate pixel center
+      deviceBridge->SetAlternatePixelCenter(d3dOptions->alternatePixelCenter == AlternatePixelCenter::Enabled);
     } else {
       device9 = m_commonD3DDevice->GetD3D9Device();
       // Very important, otherwise the depth stencil isn't dirtied on draws
@@ -70,20 +79,6 @@ namespace dxvk {
         throw DxvkError("D3D6Device: ERROR! Failed to initialize D3D9 index buffers.");
     }
 
-    // Get the bridge interface to D3D9
-    if (unlikely(FAILED(device9->QueryInterface(__uuidof(IDxvkLegacyD3DDeviceBridge), reinterpret_cast<void**>(&m_bridge))))) {
-      throw DxvkError("D3D6Device: ERROR! Failed to get D3D9 Bridge. d3d9.dll might not be DXVK!");
-    }
-
-    if (unlikely(!m_commonD3DDevice->GetTotalTextureMemory()))
-      m_commonD3DDevice->SetTotalTextureMemory(m_bridge->DetermineInitialTextureMemory());
-
-    // Update D3D9 legacy light state
-    m_bridge->SetLegacyLightsState(true);
-
-    // Update D3D9 alternate pixel center
-    m_bridge->SetAlternatePixelCenter(d3dOptions->alternatePixelCenter == AlternatePixelCenter::Enabled);
-
     if (m_commonD3DDevice->GetOrigin() == nullptr)
       m_commonD3DDevice->SetOrigin(this);
 
@@ -93,11 +88,6 @@ namespace dxvk {
   }
 
   D3D6Device::~D3D6Device() {
-    // Dissasociate every bound viewport from this device
-    for (auto viewport : m_viewports) {
-      viewport->GetCommonViewport()->SetD3D6Device(nullptr);
-    }
-
     if (m_commonD3DDevice->GetD3D6Device() == this)
       m_commonD3DDevice->SetD3D6Device(nullptr);
 
@@ -146,7 +136,7 @@ namespace dxvk {
       // Reuse the existing D3D9 device in situations where games want
       // to get access only to D3D3 execute buffers on a D3D6 device
       m_device3 = new D3D3Device(m_commonD3DDevice.ptr(), rt.ptr(), m_commonD3DDevice->GetDeviceGUID(),
-                                 m_commonD3DDevice->GetPresentParameters(),
+                                 m_commonD3DDevice->GetD3D9MultiSampleType(),
                                  nullptr, m_commonD3DDevice->GetD3D9CreationFlags());
       m_commonD3DDevice->SetD3D3Device(m_device3.ptr());
       *ppvObject = m_device3.ref();
@@ -168,7 +158,7 @@ namespace dxvk {
       }
 
       m_device5 = new D3D5Device(m_commonD3DDevice.ptr(), m_commonD3DDevice->GetCommonD3DInterface()->GetD3D5Interface(),
-                                 m_commonD3DDevice->GetDeviceGUID(), m_commonD3DDevice->GetPresentParameters(),
+                                 m_commonD3DDevice->GetDeviceGUID(), m_commonD3DDevice->GetD3D9MultiSampleType(),
                                  nullptr, rt.ptr(), m_commonD3DDevice->GetD3D9CreationFlags());
       m_commonD3DDevice->SetD3D5Device(m_device5.ptr());
       *ppvObject = m_device5.ref();
@@ -176,8 +166,8 @@ namespace dxvk {
       return S_OK;
     }
 
-    if (likely(riid == __uuidof(IUnknown) ||
-               riid == __uuidof(IDirect3DDevice3))) {
+    if (likely(riid == __uuidof(IUnknown)
+            || riid == __uuidof(IDirect3DDevice3))) {
       *ppvObject = ref(this);
       return S_OK;
     }
@@ -195,29 +185,13 @@ namespace dxvk {
               || !IsValidD3DDeviceDescSize(hel_desc->dwSize)))
       return DDERR_INVALIDPARAMS;
 
-    D3DDEVICEDESC desc_HAL = m_desc;
-    D3DDEVICEDESC desc_HEL = m_desc;
-
+    const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
     const GUID deviceGUID = m_commonD3DDevice->GetDeviceGUID();
 
-    if (deviceGUID == IID_IDirect3DRGBDevice) {
-      desc_HAL.dwFlags = 0;
-      desc_HAL.dcmColorModel = 0;
-      // Some applications apparently care about HAL texture caps
-      desc_HAL.dpcLineCaps.dwTextureCaps &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                          & ~D3DPTEXTURECAPS_POW2
-                                          & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-      desc_HAL.dpcTriCaps.dwTextureCaps  &= ~D3DPTEXTURECAPS_PERSPECTIVE
-                                          & ~D3DPTEXTURECAPS_POW2
-                                          & ~D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
-    } else if (deviceGUID == IID_IDirect3DHALDevice) {
-      desc_HEL.dcmColorModel = 0;
-      desc_HEL.dwDevCaps &= ~D3DDEVCAPS_HWTRANSFORMANDLIGHT
-                          & ~D3DDEVCAPS_DRAWPRIMITIVES2
-                          & ~D3DDEVCAPS_DRAWPRIMITIVES2EX;
-    } else {
-      Logger::warn("D3D6Device::GetCaps: Unhandled device type");
-    }
+    D3DDEVICEDESC desc_HAL = GetD3D6BaseCaps(d3dOptions);
+    ApplyD3D6DeviceCaps(&desc_HAL, deviceGUID, true);
+    D3DDEVICEDESC desc_HEL = GetD3D6BaseCaps(d3dOptions);
+    ApplyD3D6DeviceCaps(&desc_HEL, deviceGUID, false);
 
     memcpy(hal_desc, &desc_HAL, hal_desc->dwSize);
     memcpy(hel_desc, &desc_HEL, hel_desc->dwSize);
@@ -237,17 +211,9 @@ namespace dxvk {
     if (unlikely(viewport == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    D3D6Viewport* d3d6Viewport = static_cast<D3D6Viewport*>(viewport);
+    D3DViewport* d3dViewport = static_cast<D3DViewport*>(viewport);
 
-    auto it = std::find(m_viewports.begin(), m_viewports.end(), d3d6Viewport);
-    if (unlikely(it != m_viewports.end())) {
-      Logger::warn("D3D6Device::AddViewport: Pre-existing viewport found");
-    } else {
-      m_viewports.push_back(d3d6Viewport);
-      d3d6Viewport->GetCommonViewport()->SetD3D6Device(this);
-    }
-
-    return D3D_OK;
+    return m_commonD3DDevice->AddViewportCommon(d3dViewport);
   }
 
   HRESULT STDMETHODCALLTYPE D3D6Device::DeleteViewport(IDirect3DViewport3 *viewport) {
@@ -256,20 +222,9 @@ namespace dxvk {
     if (unlikely(viewport == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    D3D6Viewport* d3d6Viewport = static_cast<D3D6Viewport*>(viewport);
+    D3DViewport* d3dViewport = static_cast<D3DViewport*>(viewport);
 
-    auto it = std::find(m_viewports.begin(), m_viewports.end(), d3d6Viewport);
-    if (likely(it != m_viewports.end())) {
-      d3d6Viewport->GetCommonViewport()->SetD3D6Device(nullptr);
-      // Clear the current viewport if it is deleted from the device
-      if (m_currentViewport.ptr() == d3d6Viewport)
-        m_currentViewport = nullptr;
-      m_viewports.erase(it);
-    } else {
-      Logger::warn("D3D6Device::DeleteViewport: Viewport not found");
-    }
-
-    return D3D_OK;
+    return m_commonD3DDevice->DeleteViewportCommon(d3dViewport);
   }
 
   HRESULT STDMETHODCALLTYPE D3D6Device::NextViewport(IDirect3DViewport3 *lpDirect3DViewport, IDirect3DViewport3 **lplpAnotherViewport, DWORD flags) {
@@ -280,21 +235,10 @@ namespace dxvk {
 
     InitReturnPtr(lplpAnotherViewport);
 
-    if (flags & D3DNEXT_HEAD) {
-      if (likely(m_viewports.size() > 0))
-        *lplpAnotherViewport = m_viewports.front().ref();
-    } else if (flags & D3DNEXT_NEXT) {
-      if (unlikely(lpDirect3DViewport == nullptr))
-        return DDERR_INVALIDPARAMS;
+    D3DViewport*  d3dViewport = static_cast<D3DViewport*>(lpDirect3DViewport);
+    D3DViewport** d3dNextViewport = reinterpret_cast<D3DViewport**>(lplpAnotherViewport);
 
-      if (likely(m_viewports.size() > 0))
-        Logger::warn("D3D6Device::NextViewport: Unimplemented D3DNEXT_NEXT flag");
-    } else if (flags & D3DNEXT_TAIL) {
-      if (likely(m_viewports.size() > 0))
-        *lplpAnotherViewport = m_viewports.back().ref();
-    }
-
-    return D3D_OK;
+    return m_commonD3DDevice->NextViewportCommon(d3dViewport, d3dNextViewport, flags);
   }
 
   HRESULT STDMETHODCALLTYPE D3D6Device::EnumTextureFormats(LPD3DENUMPIXELFORMATSCALLBACK cb, void *ctx) {
@@ -448,31 +392,29 @@ namespace dxvk {
     if (unlikely(viewport == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    Com<D3D6Viewport> d3d6Viewport = static_cast<D3D6Viewport*>(viewport);
+    D3DViewport* d3dViewport = static_cast<D3DViewport*>(viewport);
+    D3DViewport* currentViewport = m_commonD3DDevice->GetCurrentViewportInternal();
 
-    if (unlikely(m_currentViewport == d3d6Viewport))
+    if (unlikely(currentViewport == d3dViewport))
       return D3D_OK;
 
-    D3DCommonViewport* commonViewport = d3d6Viewport->GetCommonViewport();
-
     // Validate that the viewport is attached to this (common) device
-    if (unlikely(m_commonD3DDevice != commonViewport->GetCommonD3DDevice()))
+    if (unlikely(m_commonD3DDevice != d3dViewport->GetCommonD3DDevice()))
       return DDERR_INVALIDPARAMS;
 
-    if (likely(m_currentViewport != nullptr)) {
-      D3DCommonViewport* currentCommonViewport = m_currentViewport->GetCommonViewport();
-      if (currentCommonViewport->HasLights())
-        currentCommonViewport->DeactivateLights();
-      currentCommonViewport->SetIsCurrentViewport(false);
+    if (likely(currentViewport != nullptr)) {
+      if (currentViewport->HasLights())
+        currentViewport->DeactivateLights();
+      currentViewport->SetIsCurrentViewport(false);
     }
 
-    m_currentViewport = d3d6Viewport.ptr();
+    m_commonD3DDevice->SetCurrentViewportInternal(d3dViewport);
 
-    commonViewport->SetIsCurrentViewport(true);
-    if (likely(commonViewport->IsViewportSet()))
-      commonViewport->ApplyViewport();
-    if (commonViewport->HasLights())
-      commonViewport->ApplyAndActivateLights();
+    d3dViewport->SetIsCurrentViewport(true);
+    if (likely(d3dViewport->IsViewportSet()))
+      d3dViewport->ApplyViewport();
+    if (d3dViewport->HasLights())
+      d3dViewport->ApplyAndActivateLights();
 
     return D3D_OK;
   }
@@ -484,13 +426,15 @@ namespace dxvk {
     if (unlikely(viewport == nullptr))
       return D3DERR_NOCURRENTVIEWPORT;
 
+    D3DViewport* currentViewport = m_commonD3DDevice->GetCurrentViewportInternal();
+
     // Current viewport is checked before initializing the return pointer
-    if (unlikely(m_currentViewport == nullptr))
+    if (unlikely(currentViewport == nullptr))
       return D3DERR_NOCURRENTVIEWPORT;
 
     InitReturnPtr(viewport);
 
-    *viewport = m_currentViewport.ref();
+    *viewport = ref(currentViewport);
 
     return D3D_OK;
   }
@@ -508,7 +452,7 @@ namespace dxvk {
 
     DDraw4Surface* rt6 = static_cast<DDraw4Surface*>(surface);
 
-    HRESULT hr = rt6->GetCommonSurface()->ValidateRTUsage(m_commonD3DDevice->IsHALOrTNLHALDevice(), false);
+    HRESULT hr = rt6->GetCommonSurface()->ValidateRTUsage(m_commonD3DDevice->IsHALOrTNLHALDevice(), false, false);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -571,10 +515,8 @@ namespace dxvk {
 
     // All FVF combinations are technically supported,
     // but I doubt that is the case in practice
-    if (dwVertexTypeDesc != D3DFVF_VERTEX &&
-        dwVertexTypeDesc != D3DFVF_LVERTEX &&
-        dwVertexTypeDesc != D3DFVF_TLVERTEX) {
-      Logger::err("D3D6Device::Begin: Unsupported FVF format");
+    if (unlikely(!IsSupportedFVF(dwVertexTypeDesc))) {
+      Logger::err("D3D6Device::Begin: Unsupported FVF");
       return DDERR_INVALIDPARAMS;
     }
 
@@ -664,8 +606,9 @@ namespace dxvk {
     if (unlikely(lpdwRenderState == nullptr))
       return DDERR_INVALIDPARAMS;
 
+    d3d9::D3DRENDERSTATETYPE State9 = static_cast<d3d9::D3DRENDERSTATETYPE>(dwRenderStateType);
+
     d3d9::IDirect3DDevice9* device9 = m_commonD3DDevice->GetD3D9Device();
-    d3d9::D3DRENDERSTATETYPE State9 = d3d9::D3DRENDERSTATETYPE(dwRenderStateType);
 
     switch (dwRenderStateType) {
       // Most render states translate 1:1 to D3D9
@@ -830,7 +773,7 @@ namespace dxvk {
         DWORD mipFilter = 0;
         device9->GetSamplerState(0, d3d9::D3DSAMP_MINFILTER, &minFilter);
         device9->GetSamplerState(0, d3d9::D3DSAMP_MIPFILTER, &mipFilter);
-        *lpdwRenderState = DecodeTextureMinValues(minFilter, mipFilter);
+        *lpdwRenderState = ConvertTextureMinValues(minFilter, mipFilter);
         return D3D_OK;
       }
 
@@ -876,14 +819,23 @@ namespace dxvk {
         device9->GetSamplerState(0, d3d9::D3DSAMP_ADDRESSV, lpdwRenderState);
         return D3D_OK;
 
-      case D3DRENDERSTATE_MIPMAPLODBIAS:
-        device9->GetSamplerState(0, d3d9::D3DSAMP_MIPMAPLODBIAS, lpdwRenderState);
+      case D3DRENDERSTATE_MIPMAPLODBIAS: {
+        const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+        if (unlikely(d3dOptions->inverseLodBiasScale)) {
+          DWORD lodBias = 0;
+          device9->GetSamplerState(0, d3d9::D3DSAMP_MIPMAPLODBIAS, &lodBias);
+          const float fLodBias = bit::cast<float>(lodBias);
+          *lpdwRenderState = bit::cast<DWORD>(-fLodBias);
+        } else {
+          device9->GetSamplerState(0, d3d9::D3DSAMP_MIPMAPLODBIAS, lpdwRenderState);
+        }
         return D3D_OK;
+      }
 
       case D3DRENDERSTATE_ZBIAS: {
-        DWORD bias = 0;
-        device9->GetRenderState(d3d9::D3DRS_DEPTHBIAS, &bias);
-        *lpdwRenderState = static_cast<DWORD>(bit::cast<float>(bias) * ddrawCaps::ZBIAS_SCALE_INV);
+        DWORD zBias = 0;
+        device9->GetRenderState(d3d9::D3DRS_DEPTHBIAS, &zBias);
+        *lpdwRenderState = static_cast<DWORD>(bit::cast<float>(zBias) * ddrawCaps::ZBIAS_SCALE_INV);
         return D3D_OK;
       }
 
@@ -953,8 +905,9 @@ namespace dxvk {
   HRESULT STDMETHODCALLTYPE D3D6Device::SetRenderState(D3DRENDERSTATETYPE dwRenderStateType, DWORD dwRenderState) {
     D3DDeviceLock lock = LockDevice();
 
+    d3d9::D3DRENDERSTATETYPE State9 = static_cast<d3d9::D3DRENDERSTATETYPE>(dwRenderStateType);
+
     d3d9::IDirect3DDevice9* device9 = m_commonD3DDevice->GetD3D9Device();
-    d3d9::D3DRENDERSTATETYPE State9 = d3d9::D3DRENDERSTATETYPE(dwRenderStateType);
 
     switch (dwRenderStateType) {
       // Most render states translate 1:1 to D3D9
@@ -1063,15 +1016,16 @@ namespace dxvk {
       // "Texture handle for use when rendering with the IDirect3DDevice2 or earlier interfaces."
       // Note: This is actually used by Grandia II, but with IDirectDrawSurface4 objects...
       case D3DRENDERSTATE_TEXTUREHANDLE: {
-        DDraw4Surface* surface4 = nullptr;
+        D3DCommonTexture* commonTex = nullptr;
 
         if (likely(dwRenderState != 0)) {
-          surface4 = DDrawCommonInterface::GetSurface4FromTextureHandle(dwRenderState);
+          commonTex = DDrawCommonInterface::GetCommonTextureFromTextureHandle(dwRenderState);
+          DDraw4Surface* surface4 = commonTex != nullptr ? commonTex->GetDD4Surface() : nullptr;
           if (unlikely(surface4 == nullptr))
             return DDERR_INVALIDPARAMS;
         }
 
-        HRESULT hr = SetTextureInternal(surface4, dwRenderState);
+        HRESULT hr = SetTextureInternal(commonTex, dwRenderState);
         if (unlikely(FAILED(hr)))
           return hr;
 
@@ -1230,14 +1184,27 @@ namespace dxvk {
           //  replace the alpha values in the colors that would have been used with no texturing;
           //  if the texture does not contain an alpha component, alpha values at the vertices
           //  in the source are interpolated between vertices."
-          case D3DTBLEND_MODULATE:
+          case D3DTBLEND_MODULATE: {
             device9->SetTextureStageState(0, d3d9::D3DTSS_COLORARG1, D3DTA_TEXTURE);
             device9->SetTextureStageState(0, d3d9::D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
             device9->SetTextureStageState(0, d3d9::D3DTSS_COLOROP,   D3DTOP_MODULATE);
-            device9->SetTextureStageState(0, d3d9::D3DTSS_ALPHAOP,   D3DTOP_SELECTARG1);
+            //device9->SetTextureStageState(0, d3d9::D3DTSS_ALPHAOP, D3DTOP_SELECTARG2);
             device9->SetTextureStageState(0, d3d9::D3DTSS_COLORARG2, D3DTA_CURRENT);
             device9->SetTextureStageState(0, d3d9::D3DTSS_ALPHAARG2, D3DTA_CURRENT);
+
+            // The blend mode getting changed to MODULATE while a texture is set can
+            // affect alpha blending and will need to trigger a reevaluation each time.
+            // Z.A.R. in particular depends on this to properly use water texture alpha.
+            if (m_textures[0] != nullptr) {
+              DDrawCommonSurface* commonSurface = m_textures[0]->GetCommonTexture()->GetCommonSurface();
+              const DWORD textureOp = commonSurface->IsAlphaFormat() ? D3DTOP_SELECTARG1 : D3DTOP_SELECTARG2;
+              device9->SetTextureStageState(0, d3d9::D3DTSS_ALPHAOP, textureOp);
+            } else {
+              device9->SetTextureStageState(0, d3d9::D3DTSS_ALPHAOP, D3DTOP_SELECTARG2);
+            }
+
             break;
+          }
           // "In this mode, the RGB and alpha values of the texture are blended with the colors
           //  that would have been used with no texturing, according to the following formulas [...]"
           case D3DTBLEND_DECALALPHA:
@@ -1304,18 +1271,20 @@ namespace dxvk {
       case D3DRENDERSTATE_COLORKEYENABLE: {
         m_commonD3DDevice->SetColorKeyEnable(dwRenderState);
 
+        IDxvkLegacyD3DDeviceBridge* deviceBridge = m_commonD3DDevice->GetD3D9DeviceBridge();
+
         for (DWORD stage = 0; stage < ddrawCaps::TextureStageCount; stage++) {
           if (m_textures[stage] == nullptr)
             continue;
 
           DDrawCommonSurface* commonSurf = m_textures[stage]->GetCommonTexture()->GetCommonSurface();
           const bool validColorKey = commonSurf != nullptr ? commonSurf->HasValidColorKey() : false;
-          m_bridge->SetColorKeyState(stage, dwRenderState && validColorKey);
+          deviceBridge->SetColorKeyState(stage, dwRenderState && validColorKey);
 
           if (dwRenderState && validColorKey) {
             const DDCOLORKEY* normalizedColorKey = commonSurf->GetColorKeyNormalized();
-            m_bridge->SetColorKey(stage, normalizedColorKey->dwColorSpaceLowValue,
-                                  normalizedColorKey->dwColorSpaceHighValue);
+            deviceBridge->SetColorKey(stage, normalizedColorKey->dwColorSpaceLowValue,
+                                      normalizedColorKey->dwColorSpaceHighValue);
           }
         }
 
@@ -1334,9 +1303,16 @@ namespace dxvk {
         device9->SetSamplerState(0, d3d9::D3DSAMP_ADDRESSV, dwRenderState);
         return D3D_OK;
 
-      case D3DRENDERSTATE_MIPMAPLODBIAS:
-        device9->SetSamplerState(0, d3d9::D3DSAMP_MIPMAPLODBIAS, dwRenderState);
+      case D3DRENDERSTATE_MIPMAPLODBIAS: {
+        const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
+        if (unlikely(d3dOptions->inverseLodBiasScale)) {
+          const float fLodBias = bit::cast<float>(dwRenderState);
+          device9->SetSamplerState(0, d3d9::D3DSAMP_MIPMAPLODBIAS, bit::cast<DWORD>(-fLodBias));
+        } else {
+          device9->SetSamplerState(0, d3d9::D3DSAMP_MIPMAPLODBIAS, dwRenderState);
+        }
         return D3D_OK;
+      }
 
       case D3DRENDERSTATE_ZBIAS:
         State9         = d3d9::D3DRS_DEPTHBIAS;
@@ -1451,19 +1427,18 @@ namespace dxvk {
     switch (dwLightStateType) {
       case D3DLIGHTSTATE_MATERIAL: {
         if (unlikely(!dwLightState)) {
-          m_commonD3DDevice->SetCurrentMaterialHandle(dwLightState);
           static constexpr d3d9::D3DMATERIAL9 DefaultMaterial9 = { };
           device9->SetMaterial(&DefaultMaterial9);
+          m_commonD3DDevice->SetCurrentMaterialHandle(dwLightState);
           return D3D_OK;
         }
 
-        d3d9::D3DMATERIAL9* material9 = D3DCommonInterface::GetCommonMaterialFromHandle(dwLightState)->GetD3D9Material();
-        if (unlikely(material9 == nullptr))
+        D3DCommonMaterial* commonMaterial = D3DCommonInterface::GetCommonMaterialFromHandle(dwLightState);
+        if (unlikely(commonMaterial == nullptr))
           return DDERR_INVALIDPARAMS;
 
+        device9->SetMaterial(commonMaterial->GetD3D9Material());
         m_commonD3DDevice->SetCurrentMaterialHandle(dwLightState);
-        //Logger::debug(str::format("D3D6Device::SetLightState: Applying material nr. ", dwLightState, " to D3D9"));
-        device9->SetMaterial(material9);
 
         break;
       }
@@ -1535,7 +1510,7 @@ namespace dxvk {
 
     device9->SetFVF(vertex_type);
     HRESULT hr = device9->DrawPrimitiveUP(
-                      d3d9::D3DPRIMITIVETYPE(primitive_type),
+                      static_cast<d3d9::D3DPRIMITIVETYPE>(primitive_type),
                       GetPrimitiveCount(primitive_type, vertex_count),
                       vertices,
                       GetFVFSize(vertex_type));
@@ -1582,7 +1557,7 @@ namespace dxvk {
 
     device9->SetFVF(fvf);
     HRESULT hr = device9->DrawIndexedPrimitiveUP(
-                      d3d9::D3DPRIMITIVETYPE(primitive_type),
+                      static_cast<d3d9::D3DPRIMITIVETYPE>(primitive_type),
                       0,
                       vertex_count,
                       GetPrimitiveCount(primitive_type, index_count),
@@ -1617,19 +1592,7 @@ namespace dxvk {
     if (unlikely(clip_status == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    d3d9::D3DVIEWPORT9 viewport9;
-    if (SUCCEEDED(m_commonD3DDevice->GetD3D9Device()->GetViewport(&viewport9))) {
-      clip_status->dwFlags = D3DCLIPSTATUS_EXTENTS2;
-      clip_status->dwStatus = 0;
-      clip_status->minx = viewport9.X;
-      clip_status->maxx = viewport9.X + viewport9.Width;
-      clip_status->miny = viewport9.Y;
-      clip_status->maxy = viewport9.Y + viewport9.Height;
-      clip_status->minz = 0;
-      clip_status->maxz = 0;
-    }
-
-    return D3D_OK;
+    return m_commonD3DDevice->GetClipStatusCommon(clip_status);
   }
 
   HRESULT STDMETHODCALLTYPE D3D6Device::DrawPrimitiveStrided(D3DPRIMITIVETYPE primitive_type, DWORD fvf, D3DDRAWPRIMITIVESTRIDEDDATA *strided_data, DWORD vertex_count, DWORD flags) {
@@ -1648,7 +1611,7 @@ namespace dxvk {
     d3d9::IDirect3DDevice9* device9 = m_commonD3DDevice->GetD3D9Device();
 
     // Transform strided vertex data to a standard vertex buffer stream
-    PackedVertexBuffer pvb = TransformStridedtoUP(fvf, strided_data, vertex_count);
+    PackedVertexBuffer pvb = TransformStridedToUP(fvf, strided_data, vertex_count);
 
     const bool isTransformed = fvf & D3DFVF_XYZRHW;
     const bool useLighting = !(flags & D3DDP_DONOTLIGHT) &&
@@ -1662,7 +1625,7 @@ namespace dxvk {
 
     device9->SetFVF(fvf);
     HRESULT hr = device9->DrawPrimitiveUP(
-                      d3d9::D3DPRIMITIVETYPE(primitive_type),
+                      static_cast<d3d9::D3DPRIMITIVETYPE>(primitive_type),
                       GetPrimitiveCount(primitive_type, vertex_count),
                       pvb.vertexData.data(),
                       pvb.stride);
@@ -1698,7 +1661,7 @@ namespace dxvk {
     d3d9::IDirect3DDevice9* device9 = m_commonD3DDevice->GetD3D9Device();
 
     // Transform strided vertex data to a standard vertex buffer stream
-    PackedVertexBuffer pvb = TransformStridedtoUP(fvf, strided_data, vertex_count);
+    PackedVertexBuffer pvb = TransformStridedToUP(fvf, strided_data, vertex_count);
 
     const bool isTransformed = fvf & D3DFVF_XYZRHW;
     const bool useLighting = !(flags & D3DDP_DONOTLIGHT) &&
@@ -1712,7 +1675,7 @@ namespace dxvk {
 
     device9->SetFVF(fvf);
     HRESULT hr = device9->DrawIndexedPrimitiveUP(
-                      d3d9::D3DPRIMITIVETYPE(primitive_type),
+                      static_cast<d3d9::D3DPRIMITIVETYPE>(primitive_type),
                       0,
                       vertex_count,
                       GetPrimitiveCount(primitive_type, index_count),
@@ -1778,7 +1741,7 @@ namespace dxvk {
     device9->SetFVF(fvf);
     device9->SetStreamSource(0, commonBuffer->GetD3D9VertexBuffer(), 0, commonBuffer->GetStride());
     HRESULT hr = device9->DrawPrimitive(
-                      d3d9::D3DPRIMITIVETYPE(primitive_type),
+                      static_cast<d3d9::D3DPRIMITIVETYPE>(primitive_type),
                       start_vertex,
                       GetPrimitiveCount(primitive_type, vertex_count));
 
@@ -1860,7 +1823,7 @@ namespace dxvk {
     device9->SetFVF(fvf);
     device9->SetStreamSource(0, commonBuffer->GetD3D9VertexBuffer(), 0, commonBuffer->GetStride());
     HRESULT hr = device9->DrawIndexedPrimitive(
-                      d3d9::D3DPRIMITIVETYPE(primitive_type),
+                      static_cast<d3d9::D3DPRIMITIVETYPE>(primitive_type),
                       0,
                       0,
                       commonBuffer->GetNumVertices(),
@@ -1921,28 +1884,25 @@ namespace dxvk {
       return DDERR_INVALIDPARAMS;
 
     d3d9::IDirect3DDevice9* device9 = m_commonD3DDevice->GetD3D9Device();
-
-    HRESULT hr;
+    IDxvkLegacyD3DDeviceBridge* deviceBridge = m_commonD3DDevice->GetD3D9DeviceBridge();
 
     // Unbinding texture stages
     if (texture == nullptr) {
-      hr = device9->SetTexture(stage, nullptr);
+      HRESULT hr = device9->SetTexture(stage, nullptr);
       if (unlikely(FAILED(hr))) {
         Logger::err("D3D6Device::SetTexture: Failed to unbind D3D9 texture");
         return hr;
       }
 
-      if (likely(m_textures[stage] != nullptr)) {
-        m_textures[stage] = nullptr;
-        m_bridge->SetColorKeyState(stage, false);
-      }
+      m_textures[stage] = nullptr;
+      deviceBridge->SetColorKeyState(stage, false);
 
       return D3D_OK;
     }
 
     // D3D5Texture (aka IDirect3DTexture2) is shared between D3D5 and D3D6
-    D3D5Texture* texture6 = static_cast<D3D5Texture*>(texture);
-    DDraw4Surface* surface4 = texture6->GetCommonTexture()->GetDD4Surface();
+    D3D5Texture* texture5 = static_cast<D3D5Texture*>(texture);
+    DDraw4Surface* surface4 = texture5->GetCommonTexture()->GetDD4Surface();
 
     // Shouldn't ever happen, but play it safe
     if (unlikely(surface4 == nullptr)) {
@@ -1952,19 +1912,24 @@ namespace dxvk {
 
     DDrawCommonSurface* commonSurface = surface4->GetCommonSurface();
 
+    if (unlikely(commonSurface->IsPalettedFormat())) {
+      Logger::err("D3D6Device::SetTexture: Unsupported use of paletted texture");
+      return DDERR_UNSUPPORTED;
+    }
+
     // If textures have been used on a different device, they
     // will get their D3D9 object reinitialized at this point
     if (unlikely(commonSurface->GetCommonD3DDevice() != m_commonD3DDevice.ptr()))
       commonSurface->DirtyDDrawSurface();
 
-    hr = surface4->InitializeOrUploadD3D9();
+    HRESULT hr = surface4->InitializeOrUploadD3D9();
     if (unlikely(FAILED(hr))) {
       Logger::err("D3D6Device::SetTexture: Failed to initialize/upload D3D9 texture");
       return hr;
     }
 
     // Don't fast skip, since color key might change
-    //if (unlikely(m_textures[stage] == texture6))
+    //if (unlikely(m_textures[stage] == texture5))
       //return D3D_OK;
 
     d3d9::IDirect3DTexture9* tex9 = commonSurface->GetD3D9Texture();
@@ -1990,16 +1955,16 @@ namespace dxvk {
 
       const bool colorKeyEnable = m_commonD3DDevice->GetColorKeyEnable();
       const bool validColorKey = commonSurface->HasValidColorKey();
-      m_bridge->SetColorKeyState(stage, colorKeyEnable && validColorKey);
+      deviceBridge->SetColorKeyState(stage, colorKeyEnable && validColorKey);
 
       if (colorKeyEnable && validColorKey) {
         const DDCOLORKEY* normalizedColorKey = commonSurface->GetColorKeyNormalized();
-        m_bridge->SetColorKey(stage, normalizedColorKey->dwColorSpaceLowValue,
-                              normalizedColorKey->dwColorSpaceHighValue);
+        deviceBridge->SetColorKey(stage, normalizedColorKey->dwColorSpaceLowValue,
+                                  normalizedColorKey->dwColorSpaceHighValue);
       }
     }
 
-    m_textures[stage] = texture6;
+    m_textures[stage] = texture5;
 
     return D3D_OK;
   }
@@ -2028,14 +1993,14 @@ namespace dxvk {
         if (unlikely(FAILED(hr)))
           return hr;
 
-        *lpdwState = DecodeD3D9TexFilterValues(d3dTexStageStateType, dwStateProxy9);
+        *lpdwState = ConvertD3D9TexFilterValues(d3dTexStageStateType, dwStateProxy9);
 
         return D3D_OK;
       } else {
         return device9->GetSamplerState(dwStage, stateType, lpdwState);
       }
     } else {
-      return device9->GetTextureStageState(dwStage, d3d9::D3DTEXTURESTAGESTATETYPE(d3dTexStageStateType), lpdwState);
+      return device9->GetTextureStageState(dwStage, static_cast<d3d9::D3DTEXTURESTAGESTATETYPE>(d3dTexStageStateType), lpdwState);
     }
   }
 
@@ -2059,13 +2024,13 @@ namespace dxvk {
     if (stateType != -1u) {
       // MAG/MIN/MIP filter enums are each different than the unified D3D9 D3DTEXTUREFILTERTYPE
       if (stateType == d3d9::D3DSAMP_MAGFILTER || stateType == d3d9::D3DSAMP_MINFILTER || stateType == d3d9::D3DSAMP_MIPFILTER) {
-        const DWORD dwState9 = DecodeD3D7TexFilterValues(d3dTexStageStateType, dwState);
+        const DWORD dwState9 = ConvertLegacyD3DTexFilterValues(d3dTexStageStateType, dwState);
         return device9->SetSamplerState(dwStage, stateType, dwState9);
       } else {
         return device9->SetSamplerState(dwStage, stateType, dwState);
       }
     } else {
-      return device9->SetTextureStageState(dwStage, d3d9::D3DTEXTURESTAGESTATETYPE(d3dTexStageStateType), dwState);
+      return device9->SetTextureStageState(dwStage, static_cast<d3d9::D3DTEXTURESTAGESTATETYPE>(d3dTexStageStateType), dwState);
     }
   }
 
@@ -2124,50 +2089,6 @@ namespace dxvk {
     }
   }
 
-  HRESULT D3D6Device::ResetD3D9Swapchain(d3d9::D3DPRESENT_PARAMETERS* params) {
-    Logger::info("D3D6Device::ResetD3D9Swapchain: Resetting the D3D9 swapchain");
-
-    HRESULT hr = m_bridge->ResetSwapChain(params);
-    if (unlikely(FAILED(hr))) {
-      Logger::err("D3D6Device::ResetD3D9Swapchain: Failed to reset the D3D9 swapchain");
-      return hr;
-    }
-
-    DDrawCommonSurface* commonSurface = m_rt->GetCommonSurface();
-    commonSurface->ResetD3D9Objects();
-    // Ensure the DDraw surface content gets re-uploaded if needed
-    commonSurface->DirtyDDrawSurface();
-
-    // Reset the D3D9 objects for all the following surfaces in the swapchain
-    DDraw4Surface* nextFlippable = m_rt->GetNextFlippable();
-
-    while (nextFlippable != nullptr) {
-      commonSurface = nextFlippable->GetCommonSurface();
-      commonSurface->ResetD3D9Objects();
-      // Ensure the DDraw surface content gets re-uploaded if needed
-      commonSurface->DirtyDDrawSurface();
-
-      nextFlippable = nextFlippable->GetNextFlippable();
-    }
-
-    // Reset the D3D9 objects for all the previous surfaces in the swapchain
-    DDraw4Surface* parentSurf = m_rt->GetParentSurface();
-
-    while (parentSurf != nullptr) {
-      commonSurface = parentSurf->GetCommonSurface();
-      commonSurface->ResetD3D9Objects();
-      // Ensure the DDraw surface content gets re-uploaded if needed
-      commonSurface->DirtyDDrawSurface();
-
-      parentSurf = parentSurf->GetParentSurface();
-    }
-
-    // Note that the D3D9 depth stencil survives a swapchain reset,
-    // so there's no need to worry about it in this case
-
-    return D3D_OK;
-  }
-
   inline void D3D6Device::DDrawDirtySurfaceUpload() {
     // Render target
     m_rt->InitializeOrUploadD3D9();
@@ -2185,36 +2106,39 @@ namespace dxvk {
     }
   }
 
-  inline HRESULT D3D6Device::SetTextureInternal(DDraw4Surface* surface, DWORD textureHandle) {
-    HRESULT hr;
-
+  inline HRESULT D3D6Device::SetTextureInternal(D3DCommonTexture* commonTex, DWORD textureHandle) {
     d3d9::IDirect3DDevice9* device9 = m_commonD3DDevice->GetD3D9Device();
+    IDxvkLegacyD3DDeviceBridge* deviceBridge = m_commonD3DDevice->GetD3D9DeviceBridge();
 
     // Unbinding texture stages
-    if (surface == nullptr) {
-      hr = device9->SetTexture(0, nullptr);
+    if (commonTex == nullptr) {
+      HRESULT hr = device9->SetTexture(0, nullptr);
       if (unlikely(FAILED(hr))) {
         Logger::err("D3D6Device::SetTextureInternal: Failed to unbind D3D9 texture");
         return hr;
       }
 
-      if (likely(m_commonD3DDevice->GetCurrentTextureHandle() != 0)) {
-        m_texture = nullptr;
-        m_commonD3DDevice->SetCurrentTextureHandle(0);
-        m_bridge->SetColorKeyState(0, false);
-      }
+      m_textures[0] = nullptr;
+      m_commonD3DDevice->SetCurrentTextureHandle(0);
+      deviceBridge->SetColorKeyState(0, false);
 
       return D3D_OK;
     }
 
-    DDrawCommonSurface* commonSurface = surface->GetCommonSurface();
+    DDraw4Surface* surface4 = commonTex->GetDD4Surface();
+    DDrawCommonSurface* commonSurface = surface4->GetCommonSurface();
+
+    if (unlikely(commonSurface->IsPalettedFormat())) {
+      Logger::err("D3D6Device::SetTextureInternal: Unsupported use of paletted texture");
+      return DDERR_UNSUPPORTED;
+    }
 
     // If textures have been used on a different device, they
     // will get their D3D9 object reinitialized at this point
     if (unlikely(commonSurface->GetCommonD3DDevice() != m_commonD3DDevice.ptr()))
       commonSurface->DirtyDDrawSurface();
 
-    hr = surface->InitializeOrUploadD3D9();
+    HRESULT hr = surface4->InitializeOrUploadD3D9();
     if (unlikely(FAILED(hr))) {
       Logger::err("D3D6Device::SetTextureInternal: Failed to initialize/upload D3D9 texture");
       return hr;
@@ -2245,16 +2169,16 @@ namespace dxvk {
 
       const bool colorKeyEnable = m_commonD3DDevice->GetColorKeyEnable();
       const bool validColorKey = commonSurface->HasValidColorKey();
-      m_bridge->SetColorKeyState(0, colorKeyEnable && validColorKey);
+      deviceBridge->SetColorKeyState(0, colorKeyEnable && validColorKey);
 
       if (colorKeyEnable && validColorKey) {
         const DDCOLORKEY* normalizedColorKey = commonSurface->GetColorKeyNormalized();
-        m_bridge->SetColorKey(0, normalizedColorKey->dwColorSpaceLowValue,
-                              normalizedColorKey->dwColorSpaceHighValue);
+        deviceBridge->SetColorKey(0, normalizedColorKey->dwColorSpaceLowValue,
+                                  normalizedColorKey->dwColorSpaceHighValue);
       }
     }
 
-    m_texture = surface;
+    m_textures[0] = commonTex->GetD3D5Texture();
     m_commonD3DDevice->SetCurrentTextureHandle(textureHandle);
 
     return D3D_OK;

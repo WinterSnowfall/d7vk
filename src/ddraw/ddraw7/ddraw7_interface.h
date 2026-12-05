@@ -2,21 +2,16 @@
 
 #include "../ddraw_include.h"
 #include "../ddraw_wrapped_object.h"
+#include "../ddraw_util.h"
 #include "../ddraw_caps.h"
 #include "../ddraw_format.h"
 
 #include "../ddraw_common_interface.h"
 
-#include "../../d3d9/d3d9_bridge.h"
-
 namespace dxvk {
 
   class D3D7Interface;
-  class DDraw7Surface;
 
-  /**
-  * \brief DirectDraw7 interface implementation
-  */
   class DDraw7Interface final : public DDrawWrappedObject<IUnknown, IDirectDraw7> {
 
   public:

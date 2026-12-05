@@ -1,6 +1,10 @@
 #pragma once
 
 #include "ddraw_include.h"
+#include "ddraw_options.h"
+#include "ddraw_caps.h"
+
+#include "../util/util_ratio.h"
 
 #include <vector>
 #include <cmath>
@@ -14,6 +18,12 @@ namespace dxvk {
     str::strlcpy(dst, src, N);
   }
 
+  template <size_t N>
+  static void CopyToStringArrayAndPad(char (&dst)[N], const char* src) {
+    if (likely(N > 0))
+      std::strncpy(dst, src, N);
+  }
+
   struct CubeMapAttachedSurfaces {
     IDirectDrawSurface7* positiveX = nullptr;
     IDirectDrawSurface7* negativeX = nullptr;
@@ -24,18 +34,18 @@ namespace dxvk {
   };
 
   struct AttachedSurface {
-    IDirectDrawSurface*  surface      = nullptr;
-    DDSURFACEDESC        desc         = { };
+    IDirectDrawSurface*  surface = nullptr;
+    DDSURFACEDESC        desc    = { };
   };
 
   struct AttachedSurface4 {
-    IDirectDrawSurface4* surface4     = nullptr;
-    DDSURFACEDESC2       desc2        = { };
+    IDirectDrawSurface4* surface4 = nullptr;
+    DDSURFACEDESC2       desc     = { };
   };
 
   struct AttachedSurface7 {
-    IDirectDrawSurface7* surface7     = nullptr;
-    DDSURFACEDESC2       desc2        = { };
+    IDirectDrawSurface7* surface7 = nullptr;
+    DDSURFACEDESC2       desc     = { };
   };
 
   inline d3d9::D3DCUBEMAP_FACES GetCubemapFace(DDSURFACEDESC2* desc) {
@@ -67,7 +77,7 @@ namespace dxvk {
       switch (fmt.dwRGBBitCount) {
         case 8:
           // R: 1110 0000
-          d3d9Format = (fmt.dwFlags & DDPF_PALETTEINDEXED8) ? d3d9::D3DFMT_P8 : d3d9::D3DFMT_R3G3B2;
+          d3d9Format = fmt.dwFlags & DDPF_PALETTEINDEXED8 ? d3d9::D3DFMT_P8 : d3d9::D3DFMT_R3G3B2;
           break;
 
         case 16:
@@ -230,6 +240,20 @@ namespace dxvk {
       }
     } else if (fmt.dwFlags & DDPF_FOURCC) {
       switch (fmt.dwFourCC) {
+        case MAKEFOURCC('U', 'Y', 'V', 'Y'):
+          d3d9Format = d3d9::D3DFMT_UYVY;
+          break;
+
+        case MAKEFOURCC('Y', 'U', 'Y', '2'):
+          d3d9Format = d3d9::D3DFMT_YUY2;
+          break;
+
+        case MAKEFOURCC('Y', 'V', '1', '2'):
+          d3d9Format = static_cast<d3d9::D3DFORMAT>(MAKEFOURCC('Y', 'V', '1', '2'));
+          break;
+
+        // TODO: Also seen on native DDraw: YVU9, IF09, IV32, IV31
+
         case MAKEFOURCC('D', 'X', 'T', '1'):
           d3d9Format = d3d9::D3DFMT_DXT1;
           break;
@@ -248,10 +272,6 @@ namespace dxvk {
 
         case MAKEFOURCC('D', 'X', 'T', '5'):
           d3d9Format = d3d9::D3DFMT_DXT5;
-          break;
-
-        case MAKEFOURCC('Y', 'U', 'Y', '2'):
-          d3d9Format = d3d9::D3DFMT_YUY2;
           break;
 
         default:
@@ -525,39 +545,79 @@ namespace dxvk {
     return zformat;
   }
 
-  template <typename DescType>
-  inline HRESULT ValidateSurfaceFlags(DescType* desc) {
-    const bool isOffScreenPlainSurface = desc->ddsCaps.dwCaps & DDSCAPS_OFFSCREENPLAIN;
-    const bool isTexture               = desc->ddsCaps.dwCaps & DDSCAPS_TEXTURE;
-    const bool isInVideoMemory         = desc->ddsCaps.dwCaps & DDSCAPS_VIDEOMEMORY;
-    const bool isInSystemMemory        = desc->ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY;
-    const bool isWriteOnly             = desc->ddsCaps.dwCaps & DDSCAPS_WRITEONLY;
+  inline bool IsLegacyAspectRatioMode(DWORD width, DWORD height) {
+    static Ratio displayMode4By3Ratio = Ratio<DWORD>(4u, 3u);
+    static Ratio displayMode5By4Ratio = Ratio<DWORD>(5u, 4u);
 
-    if (unlikely(isOffScreenPlainSurface && (isInVideoMemory || isInSystemMemory))) {
-      return isWriteOnly ? DDERR_INVALIDCAPS : DD_OK;
+    const Ratio displayModeRatio = Ratio<DWORD>(width, height);
+    if (displayModeRatio != displayMode4By3Ratio && displayModeRatio != displayMode5By4Ratio)
+      return false;
+
+    return true;
+  }
+
+  inline DDPIXELFORMAT GetPixelFormatForD3D9AdapterFormat(const d3d9::D3DFORMAT format9) {
+    DDPIXELFORMAT returnPixelFormat = { };
+    returnPixelFormat.dwSize = sizeof(DDPIXELFORMAT);
+
+    switch (format9) {
+      case d3d9::D3DFMT_X8R8G8B8:
+        returnPixelFormat.dwFlags = DDPF_RGB;
+        returnPixelFormat.dwRGBBitCount = 32;
+        returnPixelFormat.dwRGBAlphaBitMask = 0x00000000;
+        returnPixelFormat.dwRBitMask = 0x00ff0000;
+        returnPixelFormat.dwGBitMask = 0x0000ff00;
+        returnPixelFormat.dwBBitMask = 0x000000ff;
+        break;
+      case d3d9::D3DFMT_R5G6B5:
+        returnPixelFormat.dwFlags = DDPF_RGB;
+        returnPixelFormat.dwRGBBitCount = 16;
+        returnPixelFormat.dwRGBAlphaBitMask = 0x0000;
+        returnPixelFormat.dwRBitMask = 0xf800;
+        returnPixelFormat.dwGBitMask = 0x07e0;
+        returnPixelFormat.dwBBitMask = 0x001f;
+        break;
+      case d3d9::D3DFMT_P8:
+        returnPixelFormat.dwFlags = DDPF_RGB | DDPF_PALETTEINDEXED8;
+        returnPixelFormat.dwRGBBitCount = 8;
+        break;
+      default:
+        break;
     }
 
+    return returnPixelFormat;
+  }
+
+  inline DDPIXELFORMAT GetPixelFormatForBitDepth(DWORD bitDepth) {
+    switch (bitDepth) {
+      case 32u:
+        return GetPixelFormatForD3D9AdapterFormat(d3d9::D3DFMT_X8R8G8B8);
+      case 16u:
+        return GetPixelFormatForD3D9AdapterFormat(d3d9::D3DFMT_R5G6B5);
+      case 8u:
+        return GetPixelFormatForD3D9AdapterFormat(d3d9::D3DFMT_P8);
+      default:
+        return GetPixelFormatForD3D9AdapterFormat(d3d9::D3DFMT_UNKNOWN);
+    }
+  }
+
+  template <typename DescType>
+  inline HRESULT ValidateSurfaceFlags(DescType* desc) {
+    const bool isInVideoMemory  = desc->ddsCaps.dwCaps & DDSCAPS_VIDEOMEMORY;
+    const bool isInSystemMemory = desc->ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY;
+    const bool isWriteOnly      = desc->ddsCaps.dwCaps & DDSCAPS_WRITEONLY;
+
+    const bool isTexture = desc->ddsCaps.dwCaps & DDSCAPS_TEXTURE;
     if (unlikely(isTexture && (isInVideoMemory || isInSystemMemory))) {
       return isWriteOnly ? DDERR_INVALIDCAPS : DD_OK;
     }
 
+    const bool isOffScreenPlainSurface = desc->ddsCaps.dwCaps & DDSCAPS_OFFSCREENPLAIN;
+    if (unlikely(isOffScreenPlainSurface && (isInVideoMemory || isInSystemMemory))) {
+      return isWriteOnly ? DDERR_INVALIDCAPS : DD_OK;
+    }
+
     return DD_OK;
-  }
-
-  inline HRESULT STDMETHODCALLTYPE EnumDisplayModesCallback(DDSURFACEDESC* desc, void* ctx) {
-    auto& displayModes = *static_cast<std::vector<DDSURFACEDESC>*>(ctx);
-
-    displayModes.push_back(*desc);
-
-    return DDENUMRET_OK;
-  }
-
-  inline HRESULT STDMETHODCALLTYPE EnumDisplayModesCallback2(DDSURFACEDESC2* desc, void* ctx) {
-    auto& displayModes = *static_cast<std::vector<DDSURFACEDESC2>*>(ctx);
-
-    displayModes.push_back(*desc);
-
-    return DDENUMRET_OK;
   }
 
   inline HRESULT STDMETHODCALLTYPE ListBackBufferSurfacesCallback(IDirectDrawSurface* subsurf, DDSURFACEDESC* desc, void* ctx) {
@@ -567,6 +627,9 @@ namespace dxvk {
       *nextBackBuffer = subsurf;
       return DDENUMRET_CANCEL;
     }
+
+    if (likely(subsurf != nullptr))
+      subsurf->Release();
 
     return DDENUMRET_OK;
   }
@@ -579,6 +642,9 @@ namespace dxvk {
       return DDENUMRET_CANCEL;
     }
 
+    if (likely(subsurf != nullptr))
+      subsurf->Release();
+
     return DDENUMRET_OK;
   }
 
@@ -589,6 +655,9 @@ namespace dxvk {
       *nextBackBuffer = subsurf;
       return DDENUMRET_CANCEL;
     }
+
+    if (likely(subsurf != nullptr))
+      subsurf->Release();
 
     return DDENUMRET_OK;
   }
@@ -601,17 +670,22 @@ namespace dxvk {
       return DDENUMRET_CANCEL;
     }
 
+    if (likely(subsurf != nullptr))
+      subsurf->Release();
+
     return DDENUMRET_OK;
   }
 
   inline HRESULT STDMETHODCALLTYPE ListMipChainSurfaces4Callback(IDirectDrawSurface4* subsurf, DDSURFACEDESC2* desc, void* ctx) {
     IDirectDrawSurface4** nextMip = static_cast<IDirectDrawSurface4**>(ctx);
 
-    if ((desc->ddsCaps.dwCaps  & DDSCAPS_MIPMAP)
-     || (desc->ddsCaps.dwCaps2 & DDSCAPS2_MIPMAPSUBLEVEL)) {
+    if (desc->ddsCaps.dwCaps & DDSCAPS_MIPMAP) {
       *nextMip = subsurf;
       return DDENUMRET_CANCEL;
     }
+
+    if (likely(subsurf != nullptr))
+      subsurf->Release();
 
     return DDENUMRET_OK;
   }
@@ -619,11 +693,13 @@ namespace dxvk {
   inline HRESULT STDMETHODCALLTYPE ListMipChainSurfaces7Callback(IDirectDrawSurface7* subsurf, DDSURFACEDESC2* desc, void* ctx) {
     IDirectDrawSurface7** nextMip = static_cast<IDirectDrawSurface7**>(ctx);
 
-    if ((desc->ddsCaps.dwCaps  & DDSCAPS_MIPMAP)
-     || (desc->ddsCaps.dwCaps2 & DDSCAPS2_MIPMAPSUBLEVEL)) {
+    if (desc->ddsCaps.dwCaps & DDSCAPS_MIPMAP) {
       *nextMip = subsurf;
       return DDENUMRET_CANCEL;
     }
+
+    if (likely(subsurf != nullptr))
+      subsurf->Release();
 
     return DDENUMRET_OK;
   }
@@ -680,6 +756,8 @@ namespace dxvk {
         cubeMapAttachedSurfaces->negativeZ = subsurf;
         break;
       default:
+        if (likely(subsurf != nullptr))
+          subsurf->Release();
         break;
     }
 
@@ -691,49 +769,36 @@ namespace dxvk {
   // guessing it was intended more as a hint, not necessarily a set number.
   template <typename SurfaceType, typename DescType>
   inline uint32_t DetermineMipMapCount(SurfaceType* surface) {
-    SurfaceType* mipMap = surface;
-    DescType mipDesc;
+    Com<SurfaceType> mipMap = surface;
     uint32_t mipCount = 1u;
 
+    // Don't worry about maximum supported mip map levels validation,
+    // because D3D9 will handle this for us and cap them appropriately
     while (mipMap != nullptr) {
-      SurfaceType* parentSurface = mipMap;
-      mipMap = nullptr;
-
+      Com<SurfaceType> mipMapNext;
       if constexpr (std::is_same<SurfaceType, IDirectDrawSurface7>::value) {
-        parentSurface->EnumAttachedSurfaces(&mipMap, ListMipChainSurfaces7Callback);
+        mipMap->EnumAttachedSurfaces(&mipMapNext, ListMipChainSurfaces7Callback);
       } else if constexpr (std::is_same<SurfaceType, IDirectDrawSurface4>::value) {
-        parentSurface->EnumAttachedSurfaces(&mipMap, ListMipChainSurfaces4Callback);
+        mipMap->EnumAttachedSurfaces(&mipMapNext, ListMipChainSurfaces4Callback);
       } else if constexpr (std::is_same<SurfaceType, IDirectDrawSurface>::value) {
-        parentSurface->EnumAttachedSurfaces(&mipMap, ListMipChainSurfacesCallback);
+        mipMap->EnumAttachedSurfaces(&mipMapNext, ListMipChainSurfacesCallback);
       } else {
         Logger::err("DetermineMipMapCount: Unsupported surface type");
         break;
       }
+      mipMap = std::move(mipMapNext);
 
       if (mipMap != nullptr) {
         mipCount++;
 
-        mipDesc = { };
+        DescType mipDesc;
         mipDesc.dwSize = sizeof(DescType);
         mipMap->GetSurfaceDesc(&mipDesc);
         // Ignore multiple 1x1 mips, which apparently can get generated if the
-        // application gets the dwMipMapCount wrong vs surface dimensions.
-        if (unlikely(mipDesc.dwWidth == 1 && mipDesc.dwHeight == 1))
+        // application gets the dwMipMapCount wrong vs surface dimensions
+        if (unlikely(mipDesc.dwWidth == 1u && mipDesc.dwHeight == 1u))
           break;
       }
-    }
-
-    // Don't worry about maximum supported mip map levels validation,
-    // because D3D9 will handle this for us and cap them appropriately
-    if (mipCount > 1) {
-      //Logger::debug(str::format("DetermineMipMapCount: Found ", mipCount, " mip levels"));
-
-      DescType desc;
-      desc.dwSize = sizeof(DescType);
-      surface->GetSurfaceDesc(&desc);
-
-      if (unlikely(mipCount != desc.dwMipMapCount))
-        Logger::debug(str::format("DetermineMipMapCount: Mismatch with declared ", desc.dwMipMapCount, " mip levels"));
     }
 
     return mipCount;
@@ -741,24 +806,22 @@ namespace dxvk {
 
   template <typename SurfaceType>
   inline DWORD DetermineBackBufferCount(SurfaceType* renderTarget) {
-    DWORD backBufferCount = 0;
-
-    SurfaceType* backBuffer = renderTarget;
+    Com<SurfaceType> backBuffer = renderTarget;
+    DWORD backBufferCount = 0u;
 
     while (backBuffer != nullptr) {
-      SurfaceType* parentSurface = backBuffer;
-      backBuffer = nullptr;
-
+      Com<SurfaceType> backBufferNext;
       if constexpr (std::is_same<SurfaceType, IDirectDrawSurface7>::value) {
-        parentSurface->EnumAttachedSurfaces(&backBuffer, ListBackBufferSurfaces7Callback);
+        backBuffer->EnumAttachedSurfaces(&backBufferNext, ListBackBufferSurfaces7Callback);
       } else if constexpr (std::is_same<SurfaceType, IDirectDrawSurface4>::value) {
-        parentSurface->EnumAttachedSurfaces(&backBuffer, ListBackBufferSurfaces4Callback);
+        backBuffer->EnumAttachedSurfaces(&backBufferNext, ListBackBufferSurfaces4Callback);
       } else if constexpr (std::is_same<SurfaceType, IDirectDrawSurface>::value) {
-        parentSurface->EnumAttachedSurfaces(&backBuffer, ListBackBufferSurfacesCallback);
+        backBuffer->EnumAttachedSurfaces(&backBufferNext, ListBackBufferSurfacesCallback);
       } else {
         Logger::err("DetermineBackBufferCount: Unsupported surface type");
         break;
       }
+      backBuffer = std::move(backBufferNext);
 
       // The swapchain will eventually return to its origin
       if (backBuffer == renderTarget)
@@ -771,63 +834,62 @@ namespace dxvk {
     return std::max<DWORD>(1u, backBufferCount);
   }
 
-  inline void BlitToD3D9CubeMap(
+  template <typename SurfaceType, typename DescType>
+  inline void BlitToD3D9CubeTexture(
         d3d9::IDirect3DCubeTexture9* cubeTex9,
-        IDirectDrawSurface7* surface,
+        SurfaceType* surface,
         const uint32_t mipLevels,
         const bool isDXTFormat) {
-    DDSURFACEDESC2 desc;
-    desc.dwSize = sizeof(DDSURFACEDESC2);
+    DescType desc;
+    desc.dwSize = sizeof(DescType);
     surface->GetSurfaceDesc(&desc);
     const d3d9::D3DCUBEMAP_FACES face = GetCubemapFace(&desc);
-    IDirectDrawSurface7* mipMap = surface;
-    IDirectDrawSurface7* parentSurface;
+    Com<SurfaceType> mipMap = surface;
 
     for (uint32_t i = 0; i < mipLevels; i++) {
-      d3d9::D3DLOCKED_RECT rect9mip;
+      d3d9::D3DLOCKED_RECT rectMip9;
       // D3DLOCK_DISCARD will get ignored for MANAGED/SYSTEMMEM, but will work on DEFAULT
-      HRESULT hr9 = cubeTex9->LockRect(face, i, &rect9mip, NULL, D3DLOCK_DISCARD);
+      HRESULT hr9 = cubeTex9->LockRect(face, i, &rectMip9, NULL, D3DLOCK_DISCARD);
       if (likely(SUCCEEDED(hr9))) {
-        DDSURFACEDESC2 descMip;
-        descMip.dwSize = sizeof(DDSURFACEDESC2);
+        DescType descMip;
+        descMip.dwSize = sizeof(DescType);
         HRESULT hr = mipMap->Lock(NULL, &descMip, DDLOCK_READONLY, NULL);
         if (likely(SUCCEEDED(hr))) {
           // The lock pitch of a DXT surface represents its entire size, apparently
           if (isDXTFormat) {
             const size_t size = static_cast<size_t>(descMip.lPitch);
-            memcpy(rect9mip.pBits, descMip.lpSurface, size);
-            //Logger::debug(str::format("BlitToD3D9CubeMap: Done blitting DXT mip ", i));
-          } else if (descMip.lPitch != rect9mip.Pitch) {
-            //Logger::debug(str::format("BlitToD3D9CubeMap: Incompatible mip map ", i, " pitch"));
-
-            uint8_t* data9 = reinterpret_cast<uint8_t*>(rect9mip.pBits);
+            memcpy(rectMip9.pBits, descMip.lpSurface, size);
+            //Logger::debug(str::format("BlitToD3D9CubeTexture: Done blitting DXT mip ", i));
+          } else if (descMip.lPitch != rectMip9.Pitch) {
+            uint8_t* data9 = reinterpret_cast<uint8_t*>(rectMip9.pBits);
             uint8_t* data7 = reinterpret_cast<uint8_t*>(descMip.lpSurface);
 
-            const size_t copyPitch = std::min<size_t>(descMip.lPitch, rect9mip.Pitch);
+            const size_t copyPitch = std::min<size_t>(descMip.lPitch, rectMip9.Pitch);
             for (uint32_t h = 0; h < descMip.dwHeight; h++) {
               memcpy(data9, data7, copyPitch);
-              data9 += rect9mip.Pitch;
+              data9 += rectMip9.Pitch;
               data7 += descMip.lPitch;
             }
-            //Logger::debug(str::format("BlitToD3D9CubeMap: Done blitting mip ", i, " row by row"));
+            //Logger::debug(str::format("BlitToD3D9CubeTexture: Done blitting mip ", i, " row by row"));
           } else {
             const size_t size = static_cast<size_t>(descMip.dwHeight * descMip.lPitch);
-            memcpy(rect9mip.pBits, descMip.lpSurface, size);
-            //Logger::debug(str::format("BlitToD3D9CubeMap: Done blitting mip ", i));
+            memcpy(rectMip9.pBits, descMip.lpSurface, size);
+            //Logger::debug(str::format("BlitToD3D9CubeTexture: Done blitting mip ", i));
           }
           mipMap->Unlock(NULL);
         } else {
-          Logger::warn(str::format("BlitToD3D9CubeMap: Failed to lock mip ", i));
+          Logger::warn(str::format("BlitToD3D9CubeTexture: Failed to lock mip ", i));
         }
         cubeTex9->UnlockRect(face, i);
       } else {
-        Logger::warn(str::format("BlitToD3D9CubeMap: Failed to lock D3D9 mip ", i));
+        Logger::warn(str::format("BlitToD3D9CubeTexture: Failed to lock D3D9 mip ", i));
       }
 
       // Skip the enumeration if we've reached the final mip
       if (likely(i < mipLevels - 1)) {
-        parentSurface = mipMap;
-        parentSurface->EnumAttachedSurfaces(&mipMap, ListMipChainSurfaces7Callback);
+        Com<SurfaceType> mipMapNext;
+        mipMap->EnumAttachedSurfaces(&mipMapNext, ListMipChainSurfaces7Callback);
+        mipMap = std::move(mipMapNext);
       }
     }
   }
@@ -838,13 +900,12 @@ namespace dxvk {
         SurfaceType* surface,
         const uint32_t mipLevels,
         const bool isDXTFormat) {
-    SurfaceType* mipMap = surface;
-    SurfaceType* parentSurface;
+    Com<SurfaceType> mipMap = surface;
 
     for (uint32_t i = 0; i < mipLevels; i++) {
-      d3d9::D3DLOCKED_RECT rect9mip;
+      d3d9::D3DLOCKED_RECT rectMip9;
       // D3DLOCK_DISCARD will get ignored for MANAGED/SYSTEMMEM, but will work on DEFAULT
-      HRESULT hr9 = texture9->LockRect(i, &rect9mip, NULL, D3DLOCK_DISCARD);
+      HRESULT hr9 = texture9->LockRect(i, &rectMip9, NULL, D3DLOCK_DISCARD);
       if (likely(SUCCEEDED(hr9))) {
         DescType descMip;
         descMip.dwSize = sizeof(DescType);
@@ -853,24 +914,22 @@ namespace dxvk {
           // The lock pitch of a DXT surface represents its entire size, apparently
           if (isDXTFormat) {
             const size_t size = static_cast<size_t>(descMip.lPitch);
-            memcpy(rect9mip.pBits, descMip.lpSurface, size);
+            memcpy(rectMip9.pBits, descMip.lpSurface, size);
             //Logger::debug(str::format("BlitToD3D9Texture: Done blitting DXT mip ", i));
-          } else if (descMip.lPitch != rect9mip.Pitch) {
-            //Logger::debug(str::format("BlitToD3D9Texture: Incompatible mip map ", i, " pitch"));
-
-            uint8_t* data9 = reinterpret_cast<uint8_t*>(rect9mip.pBits);
+          } else if (descMip.lPitch != rectMip9.Pitch) {
+            uint8_t* data9 = reinterpret_cast<uint8_t*>(rectMip9.pBits);
             uint8_t* data7 = reinterpret_cast<uint8_t*>(descMip.lpSurface);
 
-            const size_t copyPitch = std::min<size_t>(descMip.lPitch, rect9mip.Pitch);
+            const size_t copyPitch = std::min<size_t>(descMip.lPitch, rectMip9.Pitch);
             for (uint32_t h = 0; h < descMip.dwHeight; h++) {
               memcpy(data9, data7, copyPitch);
-              data9 += rect9mip.Pitch;
+              data9 += rectMip9.Pitch;
               data7 += descMip.lPitch;
             }
             //Logger::debug(str::format("BlitToD3D9Texture: Done blitting mip ", i, " row by row"));
           } else {
             const size_t size = static_cast<size_t>(descMip.dwHeight * descMip.lPitch);
-            memcpy(rect9mip.pBits, descMip.lpSurface, size);
+            memcpy(rectMip9.pBits, descMip.lpSurface, size);
             //Logger::debug(str::format("BlitToD3D9Texture: Done blitting mip ", i));
           }
           mipMap->Unlock(NULL);
@@ -884,17 +943,18 @@ namespace dxvk {
 
       // Skip the enumeration if we've reached the final mip
       if (likely(i < mipLevels - 1)) {
-        parentSurface = mipMap;
+        Com<SurfaceType> mipMapNext;
         if constexpr (std::is_same<SurfaceType, IDirectDrawSurface7>::value) {
-          parentSurface->EnumAttachedSurfaces(&mipMap, ListMipChainSurfaces7Callback);
+          mipMap->EnumAttachedSurfaces(&mipMapNext, ListMipChainSurfaces7Callback);
         } else if constexpr (std::is_same<SurfaceType, IDirectDrawSurface4>::value) {
-          parentSurface->EnumAttachedSurfaces(&mipMap, ListMipChainSurfaces4Callback);
+          mipMap->EnumAttachedSurfaces(&mipMapNext, ListMipChainSurfaces4Callback);
         } else if constexpr (std::is_same<SurfaceType, IDirectDrawSurface>::value) {
-          parentSurface->EnumAttachedSurfaces(&mipMap, ListMipChainSurfacesCallback);
+          mipMap->EnumAttachedSurfaces(&mipMapNext, ListMipChainSurfacesCallback);
         } else {
           Logger::err("BlitToD3D9Texture: Unsupported surface type");
           break;
         }
+        mipMap = std::move(mipMapNext);
       }
     }
   }
@@ -918,8 +978,6 @@ namespace dxvk {
           memcpy(rect9.pBits, desc.lpSurface, size);
           //Logger::debug("BlitToD3D9Surface: Done blitting DXT surface");
         } else if (desc.lPitch != rect9.Pitch) {
-          //Logger::debug("BlitToD3D9Surface: Incompatible surface pitch");
-
           uint8_t* data9 = reinterpret_cast<uint8_t*>(rect9.pBits);
           uint8_t* data7 = reinterpret_cast<uint8_t*>(desc.lpSurface);
 
@@ -963,8 +1021,6 @@ namespace dxvk {
           memcpy(desc.lpSurface, rect9.pBits, size);
           //Logger::debug("BlitToDDrawSurface: Done blitting DXT surface");
         } else if (desc.lPitch != rect9.Pitch) {
-          //Logger::debug("BlitToDDrawSurface: Incompatible surface pitch");
-
           uint8_t* data7 = reinterpret_cast<uint8_t*>(desc.lpSurface);
           uint8_t* data9 = reinterpret_cast<uint8_t*>(rect9.pBits);
 
@@ -1032,8 +1088,8 @@ namespace dxvk {
     DDCOLORKEY g = GetColorChannel(colorKey, fmt->dwGBitMask);
     DDCOLORKEY r = GetColorChannel(colorKey, fmt->dwRBitMask);
     static constexpr DDCOLORKEY DefaultAlphaColorKey = { 255u, 255u };
-    DDCOLORKEY a = (fmt->dwFlags & DDPF_ALPHAPIXELS) ? GetColorChannel(colorKey, fmt->dwRGBAlphaBitMask)
-                                                     : DefaultAlphaColorKey;
+    DDCOLORKEY a = fmt->dwFlags & DDPF_ALPHAPIXELS ? GetColorChannel(colorKey, fmt->dwRGBAlphaBitMask)
+                                                   : DefaultAlphaColorKey;
 
     rgbColorKey.dwColorSpaceLowValue  = b.dwColorSpaceLowValue |
                                        (g.dwColorSpaceLowValue << 8) |

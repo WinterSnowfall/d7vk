@@ -1,27 +1,21 @@
 #pragma once
 
 #include "../ddraw_include.h"
-#include "../ddraw_wrapped_object.h"
+#include "../ddraw_child_object.h"
 #include "../ddraw_options.h"
 #include "../ddraw_util.h"
 
 #include "../ddraw_common_interface.h"
 #include "../d3d_common_interface.h"
 
-#include "../../d3d9/d3d9_bridge.h"
-
 namespace dxvk {
 
-  /**
-  * \brief D3D7 interface implementation
-  */
-  class D3D7Interface final : public DDrawWrappedObject<IUnknown, IDirect3D7> {
+  class D3D7Interface final : public DDrawChildObject<IUnknown, IDirect3D7> {
 
   public:
     D3D7Interface(
           D3DCommonInterface* commonD3DIntf,
           DDrawCommonInterface* commonIntf,
-          Com<IDirect3D7>&& d3d7Intf,
           IUnknown* pParent);
 
     ~D3D7Interface();
@@ -52,13 +46,9 @@ namespace dxvk {
 
   private:
 
-    Com<IDxvkLegacyD3DInterfaceBridge> m_bridge;
-
     Com<D3DCommonInterface>            m_commonD3DIntf;
 
     DDrawCommonInterface*              m_commonIntf = nullptr;
-
-    D3DDEVICEDESC7                     m_desc;
 
   };
 

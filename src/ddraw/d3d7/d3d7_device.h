@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../ddraw_include.h"
-#include "../ddraw_wrapped_object.h"
+#include "../ddraw_child_object.h"
 #include "../ddraw_options.h"
 #include "../ddraw_util.h"
 #include "../ddraw_caps.h"
@@ -9,9 +9,7 @@
 #include "../d3d_common_device.h"
 #include "../d3d_light.h"
 
-#include "../d3d_multithread.h"
-
-#include "../../d3d9/d3d9_bridge.h"
+#include "../../util/sync/sync_scoped.h"
 
 #include "d3d7_interface.h"
 
@@ -20,25 +18,23 @@
 
 namespace dxvk {
 
-  class D3DCommonDevice;
   class DDrawCommonInterface;
   class DDraw7Surface;
   class D3D7StateBlock;
 
-  /**
-  * \brief D3D7 device implementation
-  */
-  class D3D7Device final : public DDrawWrappedObject<D3D7Interface, IDirect3DDevice7> {
+  using D3DMultithread = sync::ScopedDeviceLock;
+  using D3DDeviceLock  = sync::ScopedDeviceGuard;
+
+  class D3D7Device final : public DDrawChildObject<D3D7Interface, IDirect3DDevice7> {
 
   friend class D3D7StateBlock;
 
   public:
     D3D7Device(
           D3DCommonDevice* commonD3DDevice,
-          Com<IDirect3DDevice7>&& d3d7DeviceProxy,
           D3D7Interface* pParent,
           GUID deviceGUID,
-          const d3d9::D3DPRESENT_PARAMETERS* pParams9,
+          d3d9::D3DMULTISAMPLE_TYPE multiSampeType9,
           Com<d3d9::IDirect3DDevice9>&& pDevice9,
           DDraw7Surface* pRT,
           DWORD CreationFlags9);
@@ -143,14 +139,12 @@ namespace dxvk {
 
     void UpdateSurfaceDirtyTracking(bool dirtyRenderTarget, bool dirtyDepthStencil, bool dirtyPrimarySurface);
 
-    HRESULT ResetD3D9Swapchain(d3d9::D3DPRESENT_PARAMETERS* params);
-
     D3DCommonDevice* GetCommonD3DDevice() {
       return m_commonD3DDevice.ptr();
     }
 
     D3DDeviceLock LockDevice() {
-      return m_multithread.AcquireLock();
+      return m_multithread.acquire();
     }
 
     DDraw7Surface* GetRenderTarget() const {
@@ -175,7 +169,7 @@ namespace dxvk {
     inline bool ShouldRecord() const { return m_recorder != nullptr; }
 
     inline void RefreshLastUsedDevice() {
-      if (unlikely(m_commonIntf->GetCommonD3DDevice() != m_commonD3DDevice.ptr()))
+      if (unlikely(m_commonD3DDevice != m_commonIntf->GetCommonD3DDevice()))
         m_commonIntf->SetCommonD3DDevice(m_commonD3DDevice.ptr());
     }
 
@@ -183,11 +177,7 @@ namespace dxvk {
 
     DDrawCommonInterface*           m_commonIntf     = nullptr;
 
-    Com<IDxvkLegacyD3DDeviceBridge> m_bridge;
-
     D3DMultithread                  m_multithread;
-
-    D3DDEVICEDESC7                  m_desc;
 
     Com<DDraw7Surface>              m_rt;
     Com<DDraw7Surface, false>       m_ds;
@@ -198,8 +188,8 @@ namespace dxvk {
     std::unordered_map<DWORD, BOOL>            m_lightsStates;
 
     D3D7StateBlock*                 m_recorder       = nullptr;
-    DWORD                           m_recorderHandle = 0;
-    DWORD                           m_handle         = 0;
+    DWORD                           m_recorderHandle = 0u;
+    DWORD                           m_handle         = 0u;
     std::unordered_map<DWORD, D3D7StateBlock> m_stateBlocks;
 
     std::array<Com<d3d9::IDirect3DIndexBuffer9>, ddrawCaps::IndexBufferCount> m_ib9;

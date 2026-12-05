@@ -6,10 +6,14 @@
 #include "../ddraw_common_interface.h"
 #include "../d3d_common_buffer.h"
 
+#include "../../util/sync/sync_scoped.h"
+
 #include "d3d7_interface.h"
 #include "d3d7_device.h"
 
 namespace dxvk {
+
+  using D3DDeviceLock = sync::ScopedDeviceGuard;
 
   class D3D7VertexBuffer final : public DDrawChildObject<D3D7Interface, IDirect3DVertexBuffer7> {
 
@@ -46,9 +50,26 @@ namespace dxvk {
 
   private:
 
-    std::atomic<bool>    m_locked = false;
+    inline void IncrementLockCounter() {
+      m_locked++;
+    }
 
-    Com<D3DCommonBuffer> m_commonBuffer;
+    inline void DecrementLockCounter() {
+      uint32_t lockedOld, locked;
+
+      do {
+        lockedOld = m_locked.load();
+        // Clamp to 0
+        if (unlikely(!lockedOld))
+          return;
+        locked = lockedOld - 1u;
+      } while (!m_locked.compare_exchange_weak(lockedOld, locked));
+    }
+
+    // There can be multiple simultaneous locks on a vertex buffer
+    std::atomic<uint32_t> m_locked = { 0u };
+
+    Com<D3DCommonBuffer>  m_commonBuffer;
 
   };
 

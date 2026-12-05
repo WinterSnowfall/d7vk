@@ -12,13 +12,35 @@
 
 namespace dxvk {
 
-  std::atomic<D3DTEXTUREHANDLE> DDrawCommonInterface::s_textureHandle = 0;
+  DWORD DDrawCommonInterface::s_displayModeBitDepth     = 0u;
+  DWORD DDrawCommonInterface::s_prevDisplayModeBitDepth = 0u;
 
-  DDrawCommonInterface::DDrawCommonInterface(const D3DOptions& d3dOptions)
-    : m_d3dOptions ( d3dOptions ) {
+  std::atomic<D3DTEXTUREHANDLE> DDrawCommonInterface::s_textureHandle = { 0u };
+
+  DDrawCommonInterface::DDrawCommonInterface(
+        Com<d3d9::IDirect3D9>&& d3d9Intf,
+        IDxvkLegacyD3DInterfaceBridge* intfBridge)
+    : m_d3dOptions ( D3DOptions(*intfBridge->GetConfig()) )
+    , m_d3d9Intf   ( std::move(d3d9Intf) ) {
+    if (unlikely(!s_displayModeBitDepth)) {
+      d3d9::D3DDISPLAYMODE displayMode9;
+      HRESULT hr = m_d3d9Intf->GetAdapterDisplayMode(0, &displayMode9);
+      if (unlikely(FAILED(hr)))
+        Logger::warn("DDrawCommonInterface: Failed to retrieve initial D3D9 adapter display mode");
+
+      // It's expected this will be 32-bit initially, but determine it based on actual reporting
+      const DDPIXELFORMAT modePixelFormat = GetPixelFormatForD3D9AdapterFormat(displayMode9.Format);
+      DDrawCommonInterface::s_displayModeBitDepth = modePixelFormat.dwRGBBitCount;
+      DDrawCommonInterface::s_prevDisplayModeBitDepth = modePixelFormat.dwRGBBitCount;
+    }
   }
 
   DDrawCommonInterface::~DDrawCommonInterface() {
+  }
+
+  HRESULT STDMETHODCALLTYPE DDrawCommonInterface::QueryInterface(REFIID riid, void** ppvObject) {
+    *ppvObject = ref(this);
+    return S_OK;
   }
 
   D3D3Interface* DDrawCommonInterface::GetOrCreateD3D3Interface() {
@@ -145,26 +167,15 @@ namespace dxvk {
     }
   }
 
-  DDraw4Surface* DDrawCommonInterface::GetSurface4FromTextureHandle(D3DTEXTUREHANDLE handle) {
+  D3DCommonTexture* DDrawCommonInterface::GetCommonTextureFromTextureHandle(D3DTEXTUREHANDLE handle) {
     auto texturesIter = s_textures.find(handle);
 
     if (unlikely(texturesIter == s_textures.end())) {
-      Logger::warn(str::format("DDrawCommonInterface::GetSurface4FromTextureHandle: Invalid handle: ", handle));
+      Logger::warn(str::format("DDrawCommonInterface::GetCommonTextureFromTextureHandle: Invalid handle: ", handle));
       return nullptr;
     }
 
-    return texturesIter->second->GetDD4Surface();
-  }
-
-  DDrawSurface* DDrawCommonInterface::GetSurfaceFromTextureHandle(D3DTEXTUREHANDLE handle) {
-    auto texturesIter = s_textures.find(handle);
-
-    if (unlikely(texturesIter == s_textures.end())) {
-      Logger::warn(str::format("DDrawCommonInterface::GetSurfaceFromTextureHandle: Invalid handle: ", handle));
-      return nullptr;
-    }
-
-    return texturesIter->second->GetDDSurface();
+    return texturesIter->second;
   }
 
 }

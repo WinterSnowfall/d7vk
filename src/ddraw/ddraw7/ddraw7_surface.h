@@ -8,17 +8,11 @@
 
 #include "ddraw7_interface.h"
 
-#include "../d3d3/d3d3_texture.h"
-#include "../d3d5/d3d5_texture.h"
-
 #include <array>
 #include <unordered_map>
 
 namespace dxvk {
 
-  /**
-  * \brief IDirectDrawSurface7 interface implementation
-  */
   class DDraw7Surface final : public DDrawWrappedObject<DDraw7Interface, IDirectDrawSurface7> {
 
   public:
@@ -134,18 +128,19 @@ namespace dxvk {
 
     void DownloadSurfaceData();
 
-    void SetShadowSurface(Com<DDraw7Surface>&& shadowSurf) {
-      m_shadowSurf = shadowSurf;
-    }
+    IDirectDrawSurface7* GetProxiedOrShadow() {
+      // Non-renderable surfaces will never have shadow surfaces, nor will
+      // they be at risk of copying back invalid D3D9 surface data
+      if (!m_commonSurf->IsRenderTarget())
+        return m_proxy.ptr();
 
-    DDraw7Surface* GetShadowSurface() const {
-      return m_shadowSurf.ptr();
-    }
-
-    IDirectDrawSurface7* GetShadowOrProxied() {
+      // Though this call can be avoided on common paths, we can end up in situations
+      // where a device is released in between surface operations like locks/unlocks,
+      // such as is the case with 3DMark 2000, and as a result may copy back invalid
+      // D3D9 surface data unless we validate/refresh the device pointer regularly
       d3d9::IDirect3DDevice9* d3d9Device = m_commonSurf->GetRefreshedD3D9Device();
 
-      if (unlikely(m_shadowSurf != nullptr && d3d9Device != nullptr))
+      if (m_shadowSurf != nullptr && d3d9Device != nullptr)
         return m_shadowSurf->GetProxied();
 
       return m_proxy.ptr();
@@ -169,28 +164,30 @@ namespace dxvk {
 
     DDraw7Surface* GetAttachedDepthStencil() {
       // Fast path, since in most cases we already store the required surface
-      if (likely(m_depthStencil.ptr() != nullptr))
+      if (likely(m_depthStencil != nullptr))
         return m_depthStencil.ptr();
 
-      DDSCAPS2 caps2;
-      caps2.dwCaps = DDSCAPS_ZBUFFER;
-      IDirectDrawSurface7* surface = nullptr;
-      HRESULT hr = GetAttachedSurface(&caps2, &surface);
+      DDSCAPS2 caps;
+      caps.dwCaps = DDSCAPS_ZBUFFER;
+      Com<IDirectDrawSurface7> depthStencil;
+      HRESULT hr = m_proxy->GetAttachedSurface(&caps, &depthStencil);
       if (unlikely(FAILED(hr)))
         return nullptr;
 
-      m_depthStencil = reinterpret_cast<DDraw7Surface*>(surface);
+      try {
+        m_depthStencil = new DDraw7Surface(nullptr, std::move(depthStencil),
+                                           m_commonIntf->GetDD7Interface(), this, false);
+      } catch (const DxvkError& e) {
+        Logger::err("DDraw7Surface::GetAttachedDepthStencil: Failed to create wrapped surface");
+        Logger::err(e.message());
+      }
 
       return m_depthStencil.ptr();
     }
 
     void SetParentSurface(DDraw7Surface* surface) {
       m_parentSurf = surface;
-
-      if (m_parentSurf != nullptr)
-        m_commonSurf->SetIsAttached(true);
-      else
-        m_commonSurf->SetIsAttached(false);
+      m_commonSurf->SetIsAttached(m_parentSurf != nullptr);
     }
 
     DDraw7Surface* GetParentSurface() const {
@@ -200,23 +197,22 @@ namespace dxvk {
   private:
 
     inline void InitializeAndAttachCubeFace(
-        IDirectDrawSurface7* surf,
-        d3d9::IDirect3DCubeTexture9* cubeTex9,
-        d3d9::D3DCUBEMAP_FACES face);
+        IDirectDrawSurface7* surface,
+        d3d9::IDirect3DCubeTexture9* cubeTex9);
 
     inline void InitializeAllCubeMapSurfaces();
 
     inline HRESULT UploadSurfaceData();
 
     bool                                m_isChildObject = false;
-    std::atomic<bool>                   m_readOnlyLock  = false;
+    std::atomic<bool>                   m_readOnlyLock  = { false };
 
     Com<DDrawCommonSurface>             m_commonSurf;
     DDrawCommonInterface*               m_commonIntf    = nullptr;
 
     DDraw7Surface*                      m_parentSurf    = nullptr;
 
-    std::array<IDirectDrawSurface7*, 6> m_cubeMapSurfaces;
+    std::array<IDirectDrawSurface7*, 6> m_cubeTexSurfaces;
 
     DDraw7Surface*                      m_nextFlippable = nullptr;
 

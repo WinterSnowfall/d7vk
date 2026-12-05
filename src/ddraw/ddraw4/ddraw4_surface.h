@@ -15,9 +15,6 @@
 
 namespace dxvk {
 
-  /**
-  * \brief IDirectDrawSurface4 interface implementation
-  */
   class DDraw4Surface final : public DDrawWrappedObject<DDraw4Interface, IDirectDrawSurface4> {
 
   public:
@@ -125,18 +122,19 @@ namespace dxvk {
 
     void DownloadSurfaceData();
 
-    void SetShadowSurface(Com<DDraw4Surface>&& shadowSurf) {
-      m_shadowSurf = shadowSurf;
-    }
+    IDirectDrawSurface4* GetProxiedOrShadow() {
+      // Non-renderable surfaces will never have shadow surfaces, nor will
+      // they be at risk of copying back invalid D3D9 surface data
+      if (!m_commonSurf->IsRenderTarget())
+        return m_proxy.ptr();
 
-    DDraw4Surface* GetShadowSurface() const {
-      return m_shadowSurf.ptr();
-    }
-
-    IDirectDrawSurface4* GetShadowOrProxied() {
+      // Though this call can be avoided on common paths, we can end up in situations
+      // where a device is released in between surface operations like locks/unlocks,
+      // such as is the case with 3DMark 2000, and as a result may copy back invalid
+      // D3D9 surface data unless we validate/refresh the device pointer regularly
       d3d9::IDirect3DDevice9* d3d9Device = m_commonSurf->GetRefreshedD3D9Device();
 
-      if (unlikely(m_shadowSurf != nullptr && d3d9Device != nullptr))
+      if (m_shadowSurf != nullptr && d3d9Device != nullptr)
         return m_shadowSurf->GetProxied();
 
       return m_proxy.ptr();
@@ -160,28 +158,30 @@ namespace dxvk {
 
     DDraw4Surface* GetAttachedDepthStencil() {
       // Fast path, since in most cases we already store the required surface
-      if (likely(m_depthStencil.ptr() != nullptr))
+      if (likely(m_depthStencil != nullptr))
         return m_depthStencil.ptr();
 
-      DDSCAPS2 caps2;
-      caps2.dwCaps = DDSCAPS_ZBUFFER;
-      IDirectDrawSurface4* surface = nullptr;
-      HRESULT hr = GetAttachedSurface(&caps2, &surface);
+      DDSCAPS2 caps;
+      caps.dwCaps = DDSCAPS_ZBUFFER;
+      Com<IDirectDrawSurface4> depthStencil;
+      HRESULT hr = m_proxy->GetAttachedSurface(&caps, &depthStencil);
       if (unlikely(FAILED(hr)))
         return nullptr;
 
-      m_depthStencil = reinterpret_cast<DDraw4Surface*>(surface);
+      try {
+        m_depthStencil = new DDraw4Surface(nullptr, std::move(depthStencil),
+                                           m_commonIntf->GetDD4Interface(), this, false);
+      } catch (const DxvkError& e) {
+        Logger::err("DDraw4Surface::GetAttachedDepthStencil: Failed to create wrapped surface");
+        Logger::err(e.message());
+      }
 
       return m_depthStencil.ptr();
     }
 
     void SetParentSurface(DDraw4Surface* surface) {
       m_parentSurf = surface;
-
-      if (m_parentSurf != nullptr)
-        m_commonSurf->SetIsAttached(true);
-      else
-        m_commonSurf->SetIsAttached(false);
+      m_commonSurf->SetIsAttached(m_parentSurf != nullptr);
     }
 
     DDraw4Surface* GetParentSurface() const {
@@ -193,7 +193,7 @@ namespace dxvk {
     inline HRESULT UploadSurfaceData();
 
     bool                    m_isChildObject = false;
-    std::atomic<bool>       m_readOnlyLock  = false;
+    std::atomic<bool>       m_readOnlyLock  = { false };
 
     Com<DDrawCommonSurface> m_commonSurf;
     DDrawCommonInterface*   m_commonIntf    = nullptr;
