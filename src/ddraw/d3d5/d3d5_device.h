@@ -154,23 +154,23 @@ namespace dxvk {
       }
     }
 
-    Com<D3DCommonDevice>            m_commonD3DDevice;
+    Com<D3DCommonDevice>     m_commonD3DDevice;
 
-    DDrawCommonInterface*           m_commonIntf       = nullptr;
+    DDrawCommonInterface*    m_commonIntf       = nullptr;
 
-    Com<D3D3Device, false>          m_device3;
+    Com<D3D3Device, false>   m_device3;
 
-    D3DMultithread                  m_multithread;
+    D3DMultithread           m_multithread;
 
-    Com<DDrawSurface>               m_rt;
-    Com<DDrawSurface, false>        m_ds;
+    Com<DDrawSurface>        m_rt;
+    Com<DDrawSurface, false> m_ds;
 
-    Com<DDrawSurface, false>        m_texture;
+    Com<DDrawSurface, false> m_texture;
 
-    D3DMATRIX                       m_projectionMatrix = { };
-    const D3DMATRIX*                m_legacyProjection = nullptr;
+    D3DMATRIX                m_projectionMatrix = { };
+    const D3DMATRIX*         m_legacyProjection = nullptr;
 
-    VertexStream                    m_vertexStream;
+    VertexStream             m_vertexStream;
 
   };
 

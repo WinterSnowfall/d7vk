@@ -57,9 +57,9 @@ namespace dxvk {
         return origin->AddRef();
       else
         return m_parent->AddRef();
-    } else {
-      return ComObjectClamp::AddRef();
     }
+
+    return ComObjectClamp::AddRef();
   }
 
   // Interlocked refcount with the parent IDirectDraw
@@ -70,9 +70,9 @@ namespace dxvk {
         return origin->Release();
       else
         return m_parent->Release();
-    } else {
-      return ComObjectClamp::Release();
     }
+
+    return ComObjectClamp::Release();
   }
 
   HRESULT STDMETHODCALLTYPE D3D5Interface::QueryInterface(REFIID riid, void** ppvObject) {
@@ -247,6 +247,9 @@ namespace dxvk {
 
     InitReturnPtr(lplpDirect3DLight);
 
+    if (unlikely(pUnkOuter != nullptr))
+      return CLASS_E_NOAGGREGATION;
+
     *lplpDirect3DLight = ref(new D3DLight(this));
 
     return D3D_OK;
@@ -258,13 +261,22 @@ namespace dxvk {
 
     InitReturnPtr(lplpDirect3DMaterial);
 
+    if (unlikely(pUnkOuter != nullptr))
+      return CLASS_E_NOAGGREGATION;
+
     *lplpDirect3DMaterial = ref(new D3D5Material(nullptr, this));
 
     return D3D_OK;
   }
 
   HRESULT STDMETHODCALLTYPE D3D5Interface::CreateViewport(LPDIRECT3DVIEWPORT2 *lplpD3DViewport, IUnknown *pUnkOuter) {
+    if (unlikely(lplpD3DViewport == nullptr))
+      return DDERR_INVALIDPARAMS;
+
     InitReturnPtr(lplpD3DViewport);
+
+    if (unlikely(pUnkOuter != nullptr))
+      return CLASS_E_NOAGGREGATION;
 
     *lplpD3DViewport = ref(new D3DViewport(this));
 

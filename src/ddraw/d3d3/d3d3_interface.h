@@ -49,12 +49,12 @@ namespace dxvk {
 
   private:
 
-    Com<D3DCommonInterface>            m_commonD3DIntf;
+    Com<D3DCommonInterface>   m_commonD3DIntf;
 
-    DDrawCommonInterface*              m_commonIntf = nullptr;
+    DDrawCommonInterface*     m_commonIntf = nullptr;
 
-    Com<D3D6Interface, false>          m_d3d6Intf;
-    Com<D3D5Interface, false>          m_d3d5Intf;
+    Com<D3D6Interface, false> m_d3d6Intf;
+    Com<D3D5Interface, false> m_d3d5Intf;
 
   };
 
