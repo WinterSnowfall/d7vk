@@ -49,9 +49,9 @@ namespace dxvk {
         return origin->AddRef();
       else
         return m_parent->AddRef();
-    } else {
-      return ComObjectClamp::AddRef();
     }
+
+    return ComObjectClamp::AddRef();
   }
 
   // Interlocked refcount with the parent IDirectDraw7
@@ -62,9 +62,9 @@ namespace dxvk {
         return origin->Release();
       else
         return m_parent->Release();
-    } else {
-      return ComObjectClamp::Release();
     }
+
+    return ComObjectClamp::Release();
   }
 
   HRESULT STDMETHODCALLTYPE D3D7Interface::QueryInterface(REFIID riid, void** ppvObject) {

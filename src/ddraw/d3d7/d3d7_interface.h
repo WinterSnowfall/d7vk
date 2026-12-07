@@ -46,9 +46,9 @@ namespace dxvk {
 
   private:
 
-    Com<D3DCommonInterface>            m_commonD3DIntf;
+    Com<D3DCommonInterface> m_commonD3DIntf;
 
-    DDrawCommonInterface*              m_commonIntf = nullptr;
+    DDrawCommonInterface*   m_commonIntf = nullptr;
 
   };
 

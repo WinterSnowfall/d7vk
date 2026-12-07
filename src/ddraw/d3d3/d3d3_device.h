@@ -63,7 +63,7 @@ namespace dxvk {
 
     HRESULT STDMETHODCALLTYPE Initialize(IDirect3D *d3d, GUID *lpGUID, D3DDEVICEDESC *desc);
 
-    HRESULT STDMETHODCALLTYPE CreateExecuteBuffer(D3DEXECUTEBUFFERDESC *desc, IDirect3DExecuteBuffer **buffer, IUnknown *pkOuter);
+    HRESULT STDMETHODCALLTYPE CreateExecuteBuffer(D3DEXECUTEBUFFERDESC *desc, IDirect3DExecuteBuffer **buffer, IUnknown *pUnkOuter);
 
     HRESULT STDMETHODCALLTYPE Execute(IDirect3DExecuteBuffer *buffer, IDirect3DViewport *viewport, DWORD flags);
 
@@ -142,23 +142,23 @@ namespace dxvk {
       }
     }
 
-    Com<D3DCommonDevice>            m_commonD3DDevice;
+    Com<D3DCommonDevice>     m_commonD3DDevice;
 
-    DDrawCommonInterface*           m_commonIntf       = nullptr;
+    DDrawCommonInterface*    m_commonIntf       = nullptr;
 
-    D3DMultithread                  m_multithread;
+    D3DMultithread           m_multithread;
 
     // In D3D3, the RT is the parent of the device
-    DDrawSurface*                   m_rt               = nullptr;
-    Com<DDrawSurface, false>        m_ds;
+    DDrawSurface*            m_rt               = nullptr;
+    Com<DDrawSurface, false> m_ds;
 
-    Com<DDrawSurface, false>        m_texture;
+    Com<DDrawSurface, false> m_texture;
 
-    D3DSTATS                        m_stats            = { };
+    D3DSTATS                 m_stats            = { };
 
-    D3DMATRIXHANDLE                 m_worldHandle      = 0u;
-    D3DMATRIXHANDLE                 m_viewHandle       = 0u;
-    D3DMATRIXHANDLE                 m_projectionHandle = 0u;
+    D3DMATRIXHANDLE          m_worldHandle      = 0u;
+    D3DMATRIXHANDLE          m_viewHandle       = 0u;
+    D3DMATRIXHANDLE          m_projectionHandle = 0u;
 
     // Tests have indicated that once created, matrix handles are
     // shared across all devices, regardless of their relation

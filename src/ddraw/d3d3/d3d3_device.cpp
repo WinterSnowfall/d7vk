@@ -378,11 +378,14 @@ namespace dxvk {
     return DDERR_ALREADYINITIALIZED;
   }
 
-  HRESULT STDMETHODCALLTYPE D3D3Device::CreateExecuteBuffer(D3DEXECUTEBUFFERDESC *desc, IDirect3DExecuteBuffer **buffer, IUnknown *pkOuter) {
+  HRESULT STDMETHODCALLTYPE D3D3Device::CreateExecuteBuffer(D3DEXECUTEBUFFERDESC *desc, IDirect3DExecuteBuffer **buffer, IUnknown *pUnkOuter) {
     if (unlikely(desc == nullptr || buffer == nullptr))
       return DDERR_INVALIDPARAMS;
 
     InitReturnPtr(buffer);
+
+    if (unlikely(pUnkOuter != nullptr))
+      return CLASS_E_NOAGGREGATION;
 
     // Not validated by native during execute buffer creation
     //if (unlikely(desc->dwSize != sizeof(D3DEXECUTEBUFFERDESC)))

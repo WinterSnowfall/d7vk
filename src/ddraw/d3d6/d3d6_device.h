@@ -176,27 +176,27 @@ namespace dxvk {
       }
     }
 
-    bool                            m_alphaOpSet       = false;
+    bool                      m_alphaOpSet       = false;
 
-    Com<D3DCommonDevice>            m_commonD3DDevice;
+    Com<D3DCommonDevice>      m_commonD3DDevice;
 
-    DDrawCommonInterface*           m_commonIntf       = nullptr;
+    DDrawCommonInterface*     m_commonIntf       = nullptr;
 
-    Com<D3D5Device, false>          m_device5;
-    Com<D3D3Device, false>          m_device3;
+    Com<D3D5Device, false>    m_device5;
+    Com<D3D3Device, false>    m_device3;
 
-    D3DMultithread                  m_multithread;
+    D3DMultithread            m_multithread;
 
-    Com<DDraw4Surface>              m_rt;
-    Com<DDraw4Surface, false>       m_ds;
-
-    D3DMATRIX                       m_projectionMatrix = { };
-    const D3DMATRIX*                m_legacyProjection = nullptr;
-
-    VertexStream                    m_vertexStream;
+    Com<DDraw4Surface>        m_rt;
+    Com<DDraw4Surface, false> m_ds;
 
     // D3D5Texture (aka IDirect3DTexture2) is shared between D3D5 and D3D6
     std::array<Com<D3D5Texture, false>, ddrawCaps::TextureStageCount> m_textures;
+
+    D3DMATRIX                 m_projectionMatrix = { };
+    const D3DMATRIX*          m_legacyProjection = nullptr;
+
+    VertexStream              m_vertexStream;
 
     std::array<Com<d3d9::IDirect3DIndexBuffer9>, ddrawCaps::IndexBufferCount> m_ib9;
 

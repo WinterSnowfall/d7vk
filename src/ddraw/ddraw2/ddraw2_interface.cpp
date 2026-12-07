@@ -197,6 +197,9 @@ namespace dxvk {
 
     InitReturnPtr(lplpDDClipper);
 
+    if (unlikely(pUnkOuter != nullptr))
+      return CLASS_E_NOAGGREGATION;
+
     Com<IDirectDrawClipper> lplpDDClipperProxy;
     HRESULT hr = m_proxy->CreateClipper(dwFlags, &lplpDDClipperProxy, pUnkOuter);
     if (unlikely(FAILED(hr)))
@@ -213,6 +216,9 @@ namespace dxvk {
 
     InitReturnPtr(lplpDDPalette);
 
+    if (unlikely(pUnkOuter != nullptr))
+      return CLASS_E_NOAGGREGATION;
+
     Com<IDirectDrawPalette> lplpDDPaletteProxy;
     HRESULT hr = m_proxy->CreatePalette(dwFlags, lpColorTable, &lplpDDPaletteProxy, pUnkOuter);
     if (unlikely(FAILED(hr)))
@@ -225,7 +231,6 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Interface::CreateSurface(LPDDSURFACEDESC lpDDSurfaceDesc, LPDIRECTDRAWSURFACE *lplpDDSurface, IUnknown *pUnkOuter) {
-    // The cooperative level is always checked first
     if (unlikely(!m_commonIntf->IsCooperativeLevelSet()))
       return DDERR_NOCOOPERATIVELEVELSET;
 
@@ -233,6 +238,9 @@ namespace dxvk {
       return DDERR_INVALIDPARAMS;
 
     InitReturnPtr(lplpDDSurface);
+
+    if (unlikely(pUnkOuter != nullptr))
+      return CLASS_E_NOAGGREGATION;
 
     const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
 

@@ -87,6 +87,9 @@ namespace dxvk {
     if (unlikely(iid != __uuidof(IDirectDraw7)))
       return DDERR_INVALIDPARAMS;
 
+    if (unlikely(pUnkOuter != nullptr))
+      return CLASS_E_NOAGGREGATION;
+
     typedef HRESULT (__stdcall *DirectDrawCreateEx_t)(GUID *lpGUID, LPVOID *lplpDD, REFIID iid, IUnknown *pUnkOuter);
     static DirectDrawCreateEx_t ProxiedDirectDrawCreateEx = nullptr;
 
@@ -128,6 +131,9 @@ namespace dxvk {
 
     InitReturnPtr(lplpDD);
 
+    if (unlikely(pUnkOuter != nullptr))
+      return CLASS_E_NOAGGREGATION;
+
     typedef HRESULT (__stdcall *DirectDrawCreate_t)(GUID *lpGUID, LPVOID *lplpDD, IUnknown *pUnkOuter);
     static DirectDrawCreate_t ProxiedDirectDrawCreate = nullptr;
 
@@ -168,6 +174,9 @@ namespace dxvk {
       return DDERR_INVALIDPARAMS;
 
     InitReturnPtr(lplpDDClipper);
+
+    if (unlikely(pUnkOuter != nullptr))
+      return CLASS_E_NOAGGREGATION;
 
     typedef HRESULT (__stdcall *DirectDrawCreateClipper_t)(DWORD dwFlags, LPDIRECTDRAWCLIPPER *lplpDDClipper, IUnknown *pUnkOuter);
     static DirectDrawCreateClipper_t ProxiedDirectDrawCreateClipper = nullptr;
