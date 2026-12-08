@@ -15,16 +15,16 @@ namespace dxvk {
 
     DDrawWrappedObject(Parent* parent, Com<DDraw>&& proxiedIntf)
       : DDrawChildObject<ParentType, DDrawType>(parent)
-      , m_proxy ( std::move(proxiedIntf) ) {
+      , m_proxied ( std::move(proxiedIntf) ) {
     }
 
     DDraw* GetProxied() const {
-      return m_proxy.ptr();
+      return m_proxied.ptr();
     }
 
   protected:
 
-    Com<DDraw> m_proxy;
+    Com<DDraw> m_proxied;
 
   };
 

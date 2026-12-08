@@ -33,7 +33,7 @@ namespace dxvk {
       // Retrieve and cache the proxy surface desc
       DDSURFACEDESC desc;
       desc.dwSize = sizeof(DDSURFACEDESC);
-      m_proxy->GetSurfaceDesc(&desc);
+      m_proxied->GetSurfaceDesc(&desc);
 
       m_commonSurf->SetDesc(desc);
     }
@@ -42,7 +42,7 @@ namespace dxvk {
     // If one doesn't exist (e.g. attached surfaces), then use QueryInterface and cache it.
     if (m_parent == nullptr) {
       Com<IDirectDrawSurface> originSurf;
-      HRESULT hr = m_proxy->QueryInterface(__uuidof(IDirectDrawSurface), reinterpret_cast<void**>(&originSurf));
+      HRESULT hr = m_proxied->QueryInterface(__uuidof(IDirectDrawSurface), reinterpret_cast<void**>(&originSurf));
       if (unlikely(FAILED(hr)))
         throw DxvkError("DDraw2Surface: ERROR! Failed to retrieve an IDirectDrawSurface interface!");
 
@@ -132,7 +132,7 @@ namespace dxvk {
     if (riid == __uuidof(IDirectDrawGammaControl)) {
       void* gammaControlProxiedVoid = nullptr;
       // This can never reasonably fail
-      m_proxy->QueryInterface(__uuidof(IDirectDrawGammaControl), &gammaControlProxiedVoid);
+      m_proxied->QueryInterface(__uuidof(IDirectDrawGammaControl), &gammaControlProxiedVoid);
       Com<IDirectDrawGammaControl> gammaControlProxied = static_cast<IDirectDrawGammaControl*>(gammaControlProxiedVoid);
       *ppvObject = ref(new DDrawGammaControl(m_commonSurf.ptr(), std::move(gammaControlProxied), m_commonSurf->GetDDSurface()));
       return S_OK;
@@ -160,7 +160,7 @@ namespace dxvk {
         return m_commonSurf->GetDD3Surface()->QueryInterface(riid, ppvObject);
 
       Com<IDirectDrawSurface3> ppvProxyObject;
-      HRESULT hr = m_proxy->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
+      HRESULT hr = m_proxied->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
       if (unlikely(FAILED(hr)))
         return hr;
 
@@ -179,7 +179,7 @@ namespace dxvk {
         return m_commonSurf->GetDD4Surface()->QueryInterface(riid, ppvObject);
 
       Com<IDirectDrawSurface4> ppvProxyObject;
-      HRESULT hr = m_proxy->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
+      HRESULT hr = m_proxied->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
       if (unlikely(FAILED(hr)))
         return hr;
 
@@ -198,7 +198,7 @@ namespace dxvk {
         return m_commonSurf->GetDD7Surface()->QueryInterface(riid, ppvObject);
 
       Com<IDirectDrawSurface7> ppvProxyObject;
-      HRESULT hr = m_proxy->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
+      HRESULT hr = m_proxied->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
       if (unlikely(FAILED(hr)))
         return hr;
 
@@ -238,7 +238,7 @@ namespace dxvk {
 
     DDraw2Surface* attachedSurf = static_cast<DDraw2Surface*>(lpDDSAttachedSurface);
 
-    HRESULT hr = m_proxy->AddAttachedSurface(attachedSurf->GetProxied());
+    HRESULT hr = m_proxied->AddAttachedSurface(attachedSurf->GetProxied());
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -420,7 +420,7 @@ namespace dxvk {
 
     // If lpDDSAttachedSurface is NULL, then all surfaces are detached
     if (attachedSurf == nullptr) {
-      HRESULT hr = m_proxy->DeleteAttachedSurface(dwFlags, nullptr);
+      HRESULT hr = m_proxied->DeleteAttachedSurface(dwFlags, nullptr);
       if (unlikely(FAILED(hr)))
         return hr;
 
@@ -437,7 +437,7 @@ namespace dxvk {
       return DD_OK;
     }
 
-    HRESULT hr = m_proxy->DeleteAttachedSurface(dwFlags, attachedSurf->GetProxied());
+    HRESULT hr = m_proxied->DeleteAttachedSurface(dwFlags, attachedSurf->GetProxied());
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -463,7 +463,7 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::EnumOverlayZOrders(DWORD dwFlags, LPVOID lpContext, LPDDENUMSURFACESCALLBACK lpfnCallback) {
-    return m_proxy->EnumOverlayZOrders(dwFlags, lpContext, lpfnCallback);
+    return m_proxied->EnumOverlayZOrders(dwFlags, lpContext, lpfnCallback);
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::Flip(LPDIRECTDRAWSURFACE2 lpDDSurfaceTargetOverride, DWORD dwFlags) {
@@ -480,7 +480,7 @@ namespace dxvk {
     // use, so let DDraw present in case the flipped surface is an overlay
     if (likely(d3d9Device != nullptr && !m_commonSurf->IsOverlay())) {
       // Lost surfaces are not flippable
-      HRESULT hr = m_proxy->IsLost();
+      HRESULT hr = m_proxied->IsLost();
       if (unlikely(FAILED(hr)))
         return hr;
 
@@ -539,7 +539,7 @@ namespace dxvk {
       d3d9Device->Present(NULL, presentRect, NULL, NULL);
 
     } else {
-      HRESULT hr = m_proxy->Flip(overrideSurf != nullptr ? overrideSurf->GetProxied() : nullptr, dwFlags);
+      HRESULT hr = m_proxied->Flip(overrideSurf != nullptr ? overrideSurf->GetProxied() : nullptr, dwFlags);
       if (unlikely(FAILED(hr)))
         return hr;
     }
@@ -554,7 +554,7 @@ namespace dxvk {
     InitReturnPtr(lplpDDAttachedSurface);
 
     Com<IDirectDrawSurface2> surface;
-    HRESULT hr = m_proxy->GetAttachedSurface(lpDDSCaps, &surface);
+    HRESULT hr = m_proxied->GetAttachedSurface(lpDDSCaps, &surface);
     // These are rather common, as some games query expecting to get nothing in return, for
     // example it's a common use case to query the mip attach chain until nothing is returned
     if (FAILED(hr))
@@ -619,7 +619,7 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::GetColorKey(DWORD dwFlags, LPDDCOLORKEY lpDDColorKey) {
-    return m_proxy->GetColorKey(dwFlags, lpDDColorKey);
+    return m_proxied->GetColorKey(dwFlags, lpDDColorKey);
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::GetDC(HDC *lphDC) {
@@ -649,7 +649,7 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::GetOverlayPosition(LPLONG lplX, LPLONG lplY) {
-    return m_proxy->GetOverlayPosition(lplX, lplY);
+    return m_proxied->GetOverlayPosition(lplX, lplY);
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::GetPalette(LPDIRECTDRAWPALETTE *lplpDDPalette) {
@@ -700,7 +700,7 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::IsLost() {
-    return m_proxy->IsLost();
+    return m_proxied->IsLost();
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::Lock(LPRECT lpDestRect, LPDDSURFACEDESC lpDDSurfaceDesc, DWORD dwFlags, HANDLE hEvent) {
@@ -761,14 +761,14 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::Restore() {
-    return m_proxy->Restore();
+    return m_proxied->Restore();
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::SetClipper(LPDIRECTDRAWCLIPPER lpDDClipper) {
     DDrawClipper* ddrawClipper = static_cast<DDrawClipper*>(lpDDClipper);
 
     // A nullptr lpDDClipper gets the current clipper detached
-    HRESULT hr = m_proxy->SetClipper(ddrawClipper != nullptr ? ddrawClipper->GetProxied() : nullptr);
+    HRESULT hr = m_proxied->SetClipper(ddrawClipper != nullptr ? ddrawClipper->GetProxied() : nullptr);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -798,7 +798,7 @@ namespace dxvk {
       }
     }
 
-    HRESULT hr = m_proxy->SetColorKey(dwFlags, lpDDColorKey);
+    HRESULT hr = m_proxied->SetColorKey(dwFlags, lpDDColorKey);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -818,7 +818,7 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::SetOverlayPosition(LONG lX, LONG lY) {
-    return m_proxy->SetOverlayPosition(lX, lY);
+    return m_proxied->SetOverlayPosition(lX, lY);
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::SetPalette(LPDIRECTDRAWPALETTE lpDDPalette) {
@@ -894,7 +894,7 @@ namespace dxvk {
     }
 
     DDraw2Surface* ddraw2Surface = static_cast<DDraw2Surface*>(lpDDDestSurface);
-    return m_proxy->UpdateOverlay(lpSrcRect, ddraw2Surface->GetProxied(), lpDestRect, dwFlags, lpDDOverlayFx);
+    return m_proxied->UpdateOverlay(lpSrcRect, ddraw2Surface->GetProxied(), lpDestRect, dwFlags, lpDDOverlayFx);
   }
 
   // Docs: "This method is for software emulation only; it does nothing if the hardware supports overlays."
@@ -910,10 +910,10 @@ namespace dxvk {
     }
 
     if (lpDDSReference == nullptr) {
-      return m_proxy->UpdateOverlayZOrder(dwFlags, lpDDSReference);
+      return m_proxied->UpdateOverlayZOrder(dwFlags, lpDDSReference);
     } else {
       DDraw2Surface* ddraw2Surface = static_cast<DDraw2Surface*>(lpDDSReference);
-      return m_proxy->UpdateOverlayZOrder(dwFlags, ddraw2Surface->GetProxied());
+      return m_proxied->UpdateOverlayZOrder(dwFlags, ddraw2Surface->GetProxied());
     }
   }
 
@@ -934,11 +934,11 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::PageLock(DWORD dwFlags) {
-    return m_proxy->PageLock(dwFlags);
+    return m_proxied->PageLock(dwFlags);
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::PageUnlock(DWORD dwFlags) {
-    return m_proxy->PageUnlock(dwFlags);
+    return m_proxied->PageUnlock(dwFlags);
   }
 
   HRESULT DDraw2Surface::InitializeOrUploadD3D9() {
@@ -993,7 +993,7 @@ namespace dxvk {
 
     switch (surfaceType9) {
       case D3D9SurfaceType::Texture:
-        BlitToD3D9Texture<IDirectDrawSurface2, DDSURFACEDESC>(m_commonSurf->GetD3D9Texture(), m_proxy.ptr(),
+        BlitToD3D9Texture<IDirectDrawSurface2, DDSURFACEDESC>(m_commonSurf->GetD3D9Texture(), m_proxied.ptr(),
                                                               m_commonSurf->GetMipCount(), m_commonSurf->IsDXTFormat());
         break;
       default:

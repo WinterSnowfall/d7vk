@@ -45,19 +45,19 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDrawClipper::GetClipList(LPRECT lpRect, LPRGNDATA lpClipList, LPDWORD lpdwSize) {
-    return m_proxy->GetClipList(lpRect, lpClipList, lpdwSize);
+    return m_proxied->GetClipList(lpRect, lpClipList, lpdwSize);
   }
 
   HRESULT STDMETHODCALLTYPE DDrawClipper::IsClipListChanged(BOOL *lpbChanged) {
-    return m_proxy->IsClipListChanged(lpbChanged);
+    return m_proxied->IsClipListChanged(lpbChanged);
   }
 
   HRESULT STDMETHODCALLTYPE DDrawClipper::SetClipList(LPRGNDATA lpClipList, DWORD dwFlags) {
-    return m_proxy->SetClipList(lpClipList, dwFlags);
+    return m_proxied->SetClipList(lpClipList, dwFlags);
   }
 
   HRESULT STDMETHODCALLTYPE DDrawClipper::SetHWnd(DWORD dwFlags, HWND hWnd) {
-    HRESULT hr = m_proxy->SetHWnd(dwFlags, hWnd);
+    HRESULT hr = m_proxied->SetHWnd(dwFlags, hWnd);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -72,7 +72,7 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDrawClipper::GetHWnd(HWND *lphWnd) {
-    return m_proxy->GetHWnd(lphWnd);
+    return m_proxied->GetHWnd(lphWnd);
   }
 
 }

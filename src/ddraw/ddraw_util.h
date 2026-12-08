@@ -768,7 +768,7 @@ namespace dxvk {
     desc.dpcLineCaps          = prim;
     desc.dpcTriCaps           = prim;
 
-    desc.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_24 | DDBD_32;
+    desc.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_32;
     desc.dwDeviceZBufferBitDepth = options->supportD16 ? DDBD_16 | DDBD_24 : DDBD_24;
     desc.dwMaxBufferSize         = 0;
     desc.dwMaxVertexCount        = ddrawCaps::MaxVertexCount;
@@ -996,7 +996,7 @@ namespace dxvk {
     desc.dpcLineCaps          = prim;
     desc.dpcTriCaps           = prim;
 
-    desc.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_24 | DDBD_32;
+    desc.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_32;
     desc.dwDeviceZBufferBitDepth = options->supportD16 ? DDBD_16 | DDBD_24 : DDBD_24;
     desc.dwMaxBufferSize         = 0;
     desc.dwMaxVertexCount        = ddrawCaps::MaxVertexCount;
@@ -1244,7 +1244,7 @@ namespace dxvk {
     desc.dpcLineCaps          = prim;
     desc.dpcTriCaps           = prim;
 
-    desc.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_24 | DDBD_32;
+    desc.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_32;
     desc.dwDeviceZBufferBitDepth = options->supportD16 ? DDBD_16 | DDBD_24 : DDBD_24;
     desc.dwMaxBufferSize         = 0;
     desc.dwMaxVertexCount        = ddrawCaps::MaxVertexCount;
@@ -1512,7 +1512,7 @@ namespace dxvk {
     desc7.dpcLineCaps         = prim;
     desc7.dpcTriCaps          = prim;
 
-    desc7.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_24 | DDBD_32;
+    desc7.dwDeviceRenderBitDepth  = DDBD_16 | DDBD_32;
     desc7.dwDeviceZBufferBitDepth = options->supportD16 ? DDBD_16 | DDBD_24 : DDBD_24;
     desc7.dwMinTextureWidth       = 1;
     desc7.dwMinTextureHeight      = 1;
