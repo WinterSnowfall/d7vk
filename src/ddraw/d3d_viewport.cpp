@@ -452,18 +452,36 @@ namespace dxvk {
 
     InitReturnPtr(lplpDirect3DLight);
 
-    if (flags & D3DNEXT_HEAD) {
-      if (likely(m_lights.size() > 0))
-        *lplpDirect3DLight = m_lights.front().ref();
-    } else if (flags & D3DNEXT_NEXT) {
-      if (unlikely(lpDirect3DLight == nullptr))
-        return DDERR_INVALIDPARAMS;
+    switch (flags) {
+      case D3DNEXT_HEAD:
+        if (likely(!m_lights.empty()))
+          *lplpDirect3DLight = m_lights.front().ref();
+        break;
+      case D3DNEXT_NEXT: {
+        D3DLight* light = static_cast<D3DLight*>(lpDirect3DLight);
 
-      if (likely(m_lights.size() > 0))
-        Logger::warn("D3DViewport::NextLight: Unimplemented D3DNEXT_NEXT flag");
-    } else if (flags & D3DNEXT_TAIL) {
-      if (likely(m_lights.size() > 0))
-        *lplpDirect3DLight = m_lights.back().ref();
+        if (unlikely(light == nullptr))
+          return DDERR_INVALIDPARAMS;
+
+        if (likely(!m_lights.empty())) {
+          auto it = std::find(m_lights.begin(), m_lights.end(), light);
+          if (likely(it != m_lights.end())) {
+            it++;
+            if (likely(it != m_lights.end()))
+              *lplpDirect3DLight = it->ref();
+          } else {
+            Logger::debug("D3DViewport::NextLight: Light not found");
+          }
+        }
+        break;
+      }
+      case D3DNEXT_TAIL:
+        if (likely(!m_lights.empty()))
+          *lplpDirect3DLight = m_lights.back().ref();
+        break;
+      default:
+        Logger::warn(str::format("D3DViewport::NextLight: Invalid flags provided: ", flags));
+        return DDERR_INVALIDPARAMS;
     }
 
     return D3D_OK;
