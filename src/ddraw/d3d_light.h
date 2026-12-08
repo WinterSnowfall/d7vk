@@ -2,6 +2,7 @@
 
 #include "ddraw_include.h"
 #include "ddraw_child_object.h"
+#include "ddraw_util.h"
 
 namespace dxvk {
 

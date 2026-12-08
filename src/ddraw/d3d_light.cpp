@@ -42,7 +42,7 @@ namespace dxvk {
     if (unlikely(data == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(!data->dwSize))
+    if (unlikely(!IsValidLightSize(data->dwSize)))
       return DDERR_INVALIDPARAMS;
 
     if (unlikely(!data->dltType || data->dltType > D3DLIGHT_GLSPOT))
@@ -108,7 +108,7 @@ namespace dxvk {
     if (unlikely(data == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(!data->dwSize))
+    if (unlikely(!IsValidLightSize(data->dwSize)))
       return DDERR_INVALIDPARAMS;
 
     data->dltType         = !m_isParallelPoint ? D3DLIGHTTYPE(m_light9.Type) : D3DLIGHT_PARALLELPOINT;

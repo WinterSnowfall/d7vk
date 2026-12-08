@@ -213,6 +213,16 @@ namespace dxvk {
     }
   }
 
+  inline bool IsValidLightSize(DWORD size) {
+    switch (size) {
+      case sizeof(D3DLIGHT):
+      case sizeof(D3DLIGHT2):
+        return true;
+      default:
+        return false;
+    }
+  }
+
   inline bool IsSupportedFVF(DWORD vertexType) {
     switch (vertexType) {
       case D3DFVF_VERTEX:
