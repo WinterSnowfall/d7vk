@@ -208,7 +208,7 @@ namespace dxvk {
         m_enumRefreshRates = enumRefreshRates;
       }
 
-      if (!m_displayModes.size())
+      if (m_displayModes.empty())
         CacheDisplayModes(m_enumRefreshRates);
 
       return m_displayModes;

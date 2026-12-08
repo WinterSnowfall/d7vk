@@ -174,19 +174,38 @@ namespace dxvk {
     return D3D_OK;
   }
 
+  // nextViewport (aka lplpAnotherViewport) gets nullptr validated and initialized before this call
   HRESULT D3DCommonDevice::NextViewportCommon(D3DViewport* viewport, D3DViewport** nextViewport, DWORD flags) {
-    if (flags & D3DNEXT_HEAD) {
-      if (likely(m_viewports.size() > 0))
-        *nextViewport = m_viewports.front().ref();
-    } else if (flags & D3DNEXT_NEXT) {
-      if (unlikely(nextViewport == nullptr))
-        return DDERR_INVALIDPARAMS;
+    switch (flags) {
+      case D3DNEXT_HEAD:
+        if (likely(!m_viewports.empty()))
+          *nextViewport = m_viewports.front().ref();
+        break;
+      case D3DNEXT_NEXT: {
+        if (unlikely(viewport == nullptr))
+          return DDERR_INVALIDPARAMS;
 
-      if (likely(m_viewports.size() > 0))
-        Logger::warn("D3DCommonDevice::NextViewportCommon: Unimplemented D3DNEXT_NEXT flag");
-    } else if (flags & D3DNEXT_TAIL) {
-      if (likely(m_viewports.size() > 0))
-        *nextViewport = m_viewports.back().ref();
+        if (likely(!m_viewports.empty())) {
+          auto it = std::find(m_viewports.begin(), m_viewports.end(), viewport);
+          if (likely(it != m_viewports.end())) {
+            it++;
+            if (likely(it != m_viewports.end()))
+              *nextViewport = it->ref();
+            // "If you attempt to retrieve the next viewport in the list when you are at the end
+            //  of the list, this method returns D3D_OK but lplpAnotherViewport is NULL.""
+          } else {
+            Logger::debug("D3DCommonDevice::NextViewportCommon: Viewport not found");
+          }
+        }
+        break;
+      }
+      case D3DNEXT_TAIL:
+        if (likely(!m_viewports.empty()))
+          *nextViewport = m_viewports.back().ref();
+        break;
+      default:
+        Logger::warn(str::format("D3DCommonDevice::NextViewportCommon: Invalid flags provided: ", flags));
+        return DDERR_INVALIDPARAMS;
     }
 
     return D3D_OK;

@@ -412,7 +412,7 @@ namespace dxvk {
     D3D3ExecuteBuffer* d3d3ExecuteBuffer = static_cast<D3D3ExecuteBuffer*>(buffer);
 
     std::vector<uint8_t> executeBuffer = d3d3ExecuteBuffer->GetBuffer();
-    if (unlikely(executeBuffer.size() == 0))
+    if (unlikely(executeBuffer.empty()))
       return DDERR_INVALIDPARAMS;
 
     d3d3ExecuteBuffer->SetExecutedState(true);
