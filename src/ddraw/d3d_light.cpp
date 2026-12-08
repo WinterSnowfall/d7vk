@@ -77,7 +77,8 @@ namespace dxvk {
     const bool hasSpecular = isD3DLight2 ? !(m_flags & D3DLIGHT_NO_SPECULAR) : true;
 
     // Emulate parallel point lights with point lights of maximum range and no attenuation
-    m_light9.Type         = !m_isParallelPoint ? d3d9::D3DLIGHTTYPE(data->dltType) : d3d9::D3DLIGHT_POINT;
+    m_light9.Type         = !m_isParallelPoint ? static_cast<d3d9::D3DLIGHTTYPE>(data->dltType)
+                                               : d3d9::D3DLIGHT_POINT;
     m_light9.Diffuse      = data->dcvColor;
     m_light9.Specular     = hasSpecular ? data->dcvColor : noLight;
     // Ambient light always comes from the material
@@ -111,7 +112,8 @@ namespace dxvk {
     if (unlikely(!IsValidLightSize(data->dwSize)))
       return DDERR_INVALIDPARAMS;
 
-    data->dltType         = !m_isParallelPoint ? D3DLIGHTTYPE(m_light9.Type) : D3DLIGHT_PARALLELPOINT;
+    data->dltType         = !m_isParallelPoint ? static_cast<D3DLIGHTTYPE>(m_light9.Type)
+                                               : D3DLIGHT_PARALLELPOINT;
     data->dcvColor        = m_light9.Diffuse;
     //data->dcvColor      = m_light9.Specular;
     data->dvPosition      = m_light9.Position;

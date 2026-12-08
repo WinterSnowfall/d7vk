@@ -30,7 +30,7 @@ namespace dxvk {
       // Manually retrieve an IDirectDraw parent object if it doesn't otherwise exist,
       // which can happen if this interface is created directly from an IDirectDraw4 origin
       Com<IDirectDraw> ppvProxyObject;
-      HRESULT hr = m_proxy->QueryInterface(__uuidof(IDirectDraw), reinterpret_cast<void**>(&ppvProxyObject));
+      HRESULT hr = m_proxied->QueryInterface(__uuidof(IDirectDraw), reinterpret_cast<void**>(&ppvProxyObject));
       if (unlikely(FAILED(hr)))
         throw DxvkError("DDraw2Interface: ERROR! Failed to retrieve a parent IDirectDraw interface!");
 
@@ -59,7 +59,7 @@ namespace dxvk {
         return m_commonIntf->GetDDInterface()->QueryInterface(riid, ppvObject);
 
       Com<IDirectDraw> ppvProxyObject;
-      HRESULT hr = m_proxy->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
+      HRESULT hr = m_proxied->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
       if (unlikely(FAILED(hr)))
         return hr;
 
@@ -81,7 +81,7 @@ namespace dxvk {
         return m_commonIntf->GetDD4Interface()->QueryInterface(riid, ppvObject);
 
       Com<IDirectDraw4> ppvProxyObject;
-      HRESULT hr = m_proxy->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
+      HRESULT hr = m_proxied->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
       if (unlikely(FAILED(hr)))
         return hr;
 
@@ -103,7 +103,7 @@ namespace dxvk {
         return m_commonIntf->GetDD7Interface()->QueryInterface(riid, ppvObject);
 
       Com<IDirectDraw7> ppvProxyObject;
-      HRESULT hr = m_proxy->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
+      HRESULT hr = m_proxied->QueryInterface(riid, reinterpret_cast<void**>(&ppvProxyObject));
       if (unlikely(FAILED(hr)))
         return hr;
 
@@ -170,11 +170,11 @@ namespace dxvk {
     }
     // Quite a lot of games query for this IID during intro playback
     if (unlikely(riid == GUID_IAMMediaStream)) {
-      return m_proxy->QueryInterface(riid, ppvObject);
+      return m_proxied->QueryInterface(riid, ppvObject);
     }
     // Also seen queried by some games, such as V-Rally 2: Expert Edition
     if (unlikely(riid == GUID_IMediaStream)) {
-      return m_proxy->QueryInterface(riid, ppvObject);
+      return m_proxied->QueryInterface(riid, ppvObject);
     }
 
     if (likely(riid == __uuidof(IUnknown)
@@ -203,7 +203,7 @@ namespace dxvk {
       return CLASS_E_NOAGGREGATION;
 
     Com<IDirectDrawClipper> lplpDDClipperProxy;
-    HRESULT hr = m_proxy->CreateClipper(dwFlags, &lplpDDClipperProxy, pUnkOuter);
+    HRESULT hr = m_proxied->CreateClipper(dwFlags, &lplpDDClipperProxy, pUnkOuter);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -222,7 +222,7 @@ namespace dxvk {
       return CLASS_E_NOAGGREGATION;
 
     Com<IDirectDrawPalette> lplpDDPaletteProxy;
-    HRESULT hr = m_proxy->CreatePalette(dwFlags, lpColorTable, &lplpDDPaletteProxy, pUnkOuter);
+    HRESULT hr = m_proxied->CreatePalette(dwFlags, lpColorTable, &lplpDDPaletteProxy, pUnkOuter);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -319,7 +319,7 @@ namespace dxvk {
     }
 
     Com<IDirectDrawSurface> ddrawSurfaceProxied;
-    HRESULT hr = m_proxy->CreateSurface(lpDDSurfaceDesc, &ddrawSurfaceProxied, pUnkOuter);
+    HRESULT hr = m_proxied->CreateSurface(lpDDSurfaceDesc, &ddrawSurfaceProxied, pUnkOuter);
     // Some games simply try creating surfaces with various formats until something works...
     if (unlikely(FAILED(hr)))
       return hr;
@@ -356,7 +356,7 @@ namespace dxvk {
     DDrawSurface* ddrawSurface = static_cast<DDrawSurface*>(lpDDSurface);
 
     Com<IDirectDrawSurface> dupSurface;
-    HRESULT hr = m_proxy->DuplicateSurface(ddrawSurface->GetProxied(), &dupSurface);
+    HRESULT hr = m_proxied->DuplicateSurface(ddrawSurface->GetProxied(), &dupSurface);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -446,7 +446,7 @@ namespace dxvk {
     if (unlikely(lpDDHELCaps != nullptr && !IsValidDDrawCapsSize(lpDDHELCaps->dwSize)))
       return DDERR_INVALIDPARAMS;
 
-    HRESULT hr = m_proxy->GetCaps(lpDDDriverCaps, lpDDHELCaps);
+    HRESULT hr = m_proxied->GetCaps(lpDDDriverCaps, lpDDHELCaps);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -546,7 +546,7 @@ namespace dxvk {
     InitReturnPtr(lplpGDIDDSurface);
 
     Com<IDirectDrawSurface> gdiSurfaceProxied;
-    HRESULT hr = m_proxy->GetGDISurface(&gdiSurfaceProxied);
+    HRESULT hr = m_proxied->GetGDISurface(&gdiSurfaceProxied);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -583,7 +583,7 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Interface::GetScanLine(LPDWORD lpdwScanLine) {
-    return m_proxy->GetScanLine(lpdwScanLine);
+    return m_proxied->GetScanLine(lpdwScanLine);
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Interface::GetVerticalBlankStatus(LPBOOL lpbIsInVB) {
@@ -593,7 +593,7 @@ namespace dxvk {
     D3DCommonDevice* commonD3DDevice = m_commonIntf->GetCommonD3DDevice();
 
     if (commonD3DDevice == nullptr)
-      return m_proxy->GetVerticalBlankStatus(lpbIsInVB);
+      return m_proxied->GetVerticalBlankStatus(lpbIsInVB);
 
     static bool isInVB = false;
     // Use an alternating pattern here, since some games will, for whatever
@@ -620,7 +620,7 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDraw2Interface::RestoreDisplayMode() {
-    HRESULT hr = m_proxy->RestoreDisplayMode();
+    HRESULT hr = m_proxied->RestoreDisplayMode();
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -639,7 +639,7 @@ namespace dxvk {
       hWnd = m_commonIntf->GetHWND();
     }
 
-    HRESULT hr = m_proxy->SetCooperativeLevel(hWnd, dwFlags);
+    HRESULT hr = m_proxied->SetCooperativeLevel(hWnd, dwFlags);
     if (unlikely(FAILED(hr)))
       return hr;
 
@@ -654,7 +654,7 @@ namespace dxvk {
     const D3DOptions* d3dOptions = m_commonIntf->GetOptions();
 
     if (likely(!d3dOptions->ignoreDisplayModes)) {
-      HRESULT hr = m_proxy->SetDisplayMode(dwWidth, dwHeight, dwBPP, dwRefreshRate, dwFlags);
+      HRESULT hr = m_proxied->SetDisplayMode(dwWidth, dwHeight, dwBPP, dwRefreshRate, dwFlags);
       if (unlikely(FAILED(hr)))
         return hr;
 
@@ -698,7 +698,7 @@ namespace dxvk {
     D3DCommonDevice* commonD3DDevice = m_commonIntf->GetCommonD3DDevice();
 
     if (unlikely(commonD3DDevice == nullptr))
-      return m_proxy->WaitForVerticalBlank(dwFlags, hEvent);
+      return m_proxied->WaitForVerticalBlank(dwFlags, hEvent);
 
     // Switch to a default presentation interval when an application
     // tries to wait for vertical blank, if we're not already doing so
@@ -747,7 +747,7 @@ namespace dxvk {
       DWORD total5 = 0u;
       DWORD free5  = 0u;
 
-      HRESULT hr = m_proxy->GetAvailableVidMem(lpDDCaps, &total5, &free5);
+      HRESULT hr = m_proxied->GetAvailableVidMem(lpDDCaps, &total5, &free5);
       if (unlikely(FAILED(hr))) {
         Logger::err("DDraw2Interface::GetAvailableVidMem: Failed proxied call");
         if (lpdwTotal != nullptr)

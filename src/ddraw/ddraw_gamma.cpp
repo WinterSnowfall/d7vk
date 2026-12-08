@@ -69,10 +69,14 @@ namespace dxvk {
         d3d9::IDirect3DDevice9* d3d9Device = commonD3DDevice->GetD3D9Device();
 
         d3d9Device->GetGammaRamp(0, reinterpret_cast<d3d9::D3DGAMMARAMP*>(&m_gammaRamp));
+
+        m_isGammaRampSet = true;
       } else {
-        HRESULT hr = m_proxy->GetGammaRamp(dwFlags, &m_gammaRamp);
+        HRESULT hr = m_proxied->GetGammaRamp(dwFlags, &m_gammaRamp);
         if (unlikely(FAILED(hr)))
           return hr;
+
+        m_isGammaRampSet = true;
       }
     }
 
@@ -102,13 +106,14 @@ namespace dxvk {
                                    reinterpret_cast<d3d9::D3DGAMMARAMP*>(lpRampData));
         }
       } else {
-        HRESULT hr = m_proxy->SetGammaRamp(dwFlags, lpRampData);
+        HRESULT hr = m_proxied->SetGammaRamp(dwFlags, lpRampData);
         if (unlikely(FAILED(hr)))
           return hr;
       }
     }
 
     m_gammaRamp = *lpRampData;
+
     m_isGammaRampSet = true;
 
     return DD_OK;

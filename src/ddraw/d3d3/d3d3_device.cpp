@@ -428,8 +428,7 @@ namespace dxvk {
       if (likely(currentViewport != nullptr)) {
         // Shouldn't be necessary, but play it safe, as there is some potential
         // for improper behavior if we skip deactivation during D3D5/6 interop
-        if (currentViewport->HasLights())
-          currentViewport->DeactivateLights();
+        currentViewport->DeactivateLights();
         currentViewport->SetIsCurrentViewport(false);
       }
 

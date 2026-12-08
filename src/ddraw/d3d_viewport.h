@@ -128,10 +128,6 @@ namespace dxvk {
       return m_isIdentityMatrix ? nullptr : &m_legacyProjection;
     }
 
-    bool HasLights() const {
-      return m_lights.size() > 0;
-    }
-
     void GetD3D9ActiveLights(std::vector<d3d9::D3DLIGHT9>* lights9) {
       for (auto& light : m_lights) {
         if (light->IsActive())

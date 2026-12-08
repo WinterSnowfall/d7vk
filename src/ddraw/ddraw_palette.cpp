@@ -44,15 +44,15 @@ namespace dxvk {
   }
 
   HRESULT STDMETHODCALLTYPE DDrawPalette::GetCaps(LPDWORD lpdwCaps) {
-    return m_proxy->GetCaps(lpdwCaps);
+    return m_proxied->GetCaps(lpdwCaps);
   }
 
   HRESULT STDMETHODCALLTYPE DDrawPalette::GetEntries(DWORD dwFlags, DWORD dwBase, DWORD dwNumEntries, LPPALETTEENTRY lpEntries) {
-    return m_proxy->GetEntries(dwFlags, dwBase, dwNumEntries, lpEntries);
+    return m_proxied->GetEntries(dwFlags, dwBase, dwNumEntries, lpEntries);
   }
 
   HRESULT STDMETHODCALLTYPE DDrawPalette::SetEntries(DWORD dwFlags, DWORD dwStartingEntry, DWORD dwCount, LPPALETTEENTRY lpEntries) {
-    return m_proxy->SetEntries(dwFlags, dwStartingEntry, dwCount, lpEntries);
+    return m_proxied->SetEntries(dwFlags, dwStartingEntry, dwCount, lpEntries);
   }
 
 }

@@ -104,7 +104,7 @@ namespace dxvk {
       Logger::warn("D3D3Texture::Load: Failed to download parent surface");
     }
 
-    HRESULT hr = m_proxy->Load(d3d3Texture->GetProxied());
+    HRESULT hr = m_proxied->Load(d3d3Texture->GetProxied());
     if (unlikely(FAILED(hr)))
       return hr;
 

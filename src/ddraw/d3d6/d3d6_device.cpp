@@ -405,8 +405,7 @@ namespace dxvk {
       return DDERR_INVALIDPARAMS;
 
     if (likely(currentViewport != nullptr)) {
-      if (currentViewport->HasLights())
-        currentViewport->DeactivateLights();
+      currentViewport->DeactivateLights();
       currentViewport->SetIsCurrentViewport(false);
     }
 
@@ -415,8 +414,7 @@ namespace dxvk {
     d3dViewport->SetIsCurrentViewport(true);
     if (likely(d3dViewport->IsViewportSet()))
       d3dViewport->ApplyViewport();
-    if (d3dViewport->HasLights())
-      d3dViewport->ApplyAndActivateLights();
+    d3dViewport->ApplyAndActivateLights();
 
     return D3D_OK;
   }

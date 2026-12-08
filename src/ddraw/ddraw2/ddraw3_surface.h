@@ -111,7 +111,7 @@ namespace dxvk {
       // Non-renderable surfaces will never have shadow surfaces, nor will
       // they be at risk of copying back invalid D3D9 surface data
       if (!m_commonSurf->IsRenderTarget())
-        return m_proxy.ptr();
+        return m_proxied.ptr();
 
       // Though this call can be avoided on common paths, we can end up in situations
       // where a device is released in between surface operations like locks/unlocks,
@@ -122,7 +122,7 @@ namespace dxvk {
       if (m_shadowSurf != nullptr && d3d9Device != nullptr)
         return m_shadowSurf->GetProxied();
 
-      return m_proxy.ptr();
+      return m_proxied.ptr();
     }
 
     DDrawCommonSurface* GetCommonSurface() const {
@@ -145,7 +145,7 @@ namespace dxvk {
       DDSCAPS caps;
       caps.dwCaps = DDSCAPS_ZBUFFER;
       Com<IDirectDrawSurface3> depthStencil;
-      HRESULT hr = m_proxy->GetAttachedSurface(&caps, &depthStencil);
+      HRESULT hr = m_proxied->GetAttachedSurface(&caps, &depthStencil);
       if (unlikely(FAILED(hr)))
         return nullptr;
 

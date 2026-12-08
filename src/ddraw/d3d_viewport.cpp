@@ -84,8 +84,8 @@ namespace dxvk {
     data->dwHeight = m_viewport9.Height;
     data->dvMinZ   = m_viewport9.MinZ;
     data->dvMaxZ   = m_viewport9.MaxZ;
-    data->dvScaleX = m_legacyScale.x * (float)data->dwWidth / 2.0f;
-    data->dvScaleY = m_legacyScale.y * (float)data->dwHeight / 2.0f;
+    data->dvScaleX = m_legacyScale.x * static_cast<float>(data->dwWidth)  / 2.0f;
+    data->dvScaleY = m_legacyScale.y * static_cast<float>(data->dwHeight) / 2.0f;
     // Don't compact these because precision issues can affect the outcome
     data->dvMaxX   = 2.0f / m_legacyScale.x * (1.0f + (m_legacyClip.x + 1.0f) / -2.0f); // dvClipX + dvClipWidth
     data->dvMaxY   = 2.0f / m_legacyScale.y * (m_legacyClip.y - 1.0f) / -2.0f;          // dvClipY
@@ -124,8 +124,8 @@ namespace dxvk {
     m_viewport9.MinZ   = 0.0f;
     m_viewport9.MaxZ   = 1.0f;
 
-    m_legacyScale.x = 2.0f * data->dvScaleX / (float)data->dwWidth;
-    m_legacyScale.y = 2.0f * data->dvScaleY / (float)data->dwHeight;
+    m_legacyScale.x = 2.0f * data->dvScaleX / static_cast<float>(data->dwWidth);
+    m_legacyScale.y = 2.0f * data->dvScaleY / static_cast<float>(data->dwHeight);
     m_legacyScale.z = 1.0f;
     m_legacyClip.x = 0.0f;
     m_legacyClip.y = 0.0f;
