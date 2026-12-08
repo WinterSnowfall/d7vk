@@ -197,14 +197,14 @@ namespace dxvk {
     if (unlikely(!handle1 || !handle2))
       return DDERR_INVALIDPARAMS;
 
-    DDrawCommonInterface::ReleaseTextureHandle(handle1);
-    DDrawCommonInterface::ReleaseTextureHandle(handle2);
+    D3DCommonTexture::ReleaseTextureHandle(handle1);
+    D3DCommonTexture::ReleaseTextureHandle(handle2);
 
     commonTex1->SetTextureHandle(handle2);
     commonTex2->SetTextureHandle(handle1);
 
-    DDrawCommonInterface::EmplaceTexture(handle2, commonTex1);
-    DDrawCommonInterface::EmplaceTexture(handle1, commonTex2);
+    D3DCommonTexture::EmplaceTexture(handle2, commonTex1);
+    D3DCommonTexture::EmplaceTexture(handle1, commonTex2);
 
     return D3D_OK;
   }
@@ -888,7 +888,7 @@ namespace dxvk {
     // Bound texture(s)
     const D3DTEXTUREHANDLE texHandle = m_commonD3DDevice->GetCurrentTextureHandle();
     if (likely(texHandle != 0)) {
-      D3DCommonTexture* commonTex = DDrawCommonInterface::GetCommonTextureFromTextureHandle(texHandle);
+      D3DCommonTexture* commonTex = D3DCommonTexture::GetCommonTextureFromHandle(texHandle);
       DDrawSurface* tex = commonTex != nullptr ? commonTex->GetDDSurface() : nullptr;
       if (likely(tex != nullptr))
         tex->InitializeOrUploadD3D9();
@@ -907,7 +907,7 @@ namespace dxvk {
           return D3D_OK;
         }
 
-        D3DCommonMaterial* commonMaterial = D3DCommonInterface::GetCommonMaterialFromHandle(dwLightState);
+        D3DCommonMaterial* commonMaterial = D3DCommonMaterial::GetCommonMaterialFromHandle(dwLightState);
         if (unlikely(commonMaterial == nullptr))
           return DDERR_INVALIDPARAMS;
 
@@ -1028,7 +1028,7 @@ namespace dxvk {
         D3DCommonTexture* commonTex = nullptr;
 
         if (likely(dwRenderState != 0)) {
-          commonTex = DDrawCommonInterface::GetCommonTextureFromTextureHandle(dwRenderState);
+          commonTex = D3DCommonTexture::GetCommonTextureFromHandle(dwRenderState);
           DDrawSurface* surface = commonTex != nullptr ? commonTex->GetDDSurface() : nullptr;
           if (unlikely(surface == nullptr))
             return DDERR_INVALIDPARAMS;
@@ -1280,7 +1280,7 @@ namespace dxvk {
 
         const D3DTEXTUREHANDLE currentTextureHandle = m_commonD3DDevice->GetCurrentTextureHandle();
         D3DCommonTexture* commonTex = currentTextureHandle != 0 ?
-                                      DDrawCommonInterface::GetCommonTextureFromTextureHandle(currentTextureHandle) : nullptr;
+                                      D3DCommonTexture::GetCommonTextureFromHandle(currentTextureHandle) : nullptr;
         // Color keying is always enabled on RGB devices, regardless of D3DRENDERSTATE_COLORKEYENABLE
         const bool colorKeyEnable = !m_commonD3DDevice->IsHALOrTNLHALDevice() || dwRenderState;
         const bool validColorKey = commonTex != nullptr ? commonTex->GetCommonSurface()->HasValidColorKey() : false;
@@ -1494,8 +1494,8 @@ namespace dxvk {
     for (uint16_t i = 0; i < count; i++) {
       const D3DTEXTURELOAD& tl = textureLoad[i];
 
-      D3DCommonTexture* destCommonTex = DDrawCommonInterface::GetCommonTextureFromTextureHandle(tl.hDestTexture);
-      D3DCommonTexture* srcCommonTex = DDrawCommonInterface::GetCommonTextureFromTextureHandle(tl.hSrcTexture);
+      D3DCommonTexture* destCommonTex = D3DCommonTexture::GetCommonTextureFromHandle(tl.hDestTexture);
+      D3DCommonTexture* srcCommonTex = D3DCommonTexture::GetCommonTextureFromHandle(tl.hSrcTexture);
 
       if (likely(destCommonTex != nullptr && srcCommonTex != nullptr)) {
         destCommonTex->GetD3D3Texture()->Load(srcCommonTex->GetD3D3Texture());

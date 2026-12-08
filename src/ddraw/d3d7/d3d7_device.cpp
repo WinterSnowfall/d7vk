@@ -1,6 +1,7 @@
 #include "d3d7_device.h"
 
 #include "../ddraw_common_interface.h"
+#include "../ddraw_common_surface.h"
 
 #include "d3d7_buffer.h"
 #include "d3d7_state_block.h"
@@ -286,7 +287,7 @@ namespace dxvk {
     if (unlikely(surface == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(surface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(surface))) {
       Logger::err("D3D7Device::SetRenderTarget: Received an unwrapped RT");
       return DDERR_UNSUPPORTED;
     }
@@ -949,7 +950,7 @@ namespace dxvk {
     if (unlikely(surface == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(surface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(surface))) {
       Logger::err("D3D7Device::PreLoad: Received an unwrapped surface");
       return DDERR_UNSUPPORTED;
     }
@@ -1301,7 +1302,7 @@ namespace dxvk {
     }
 
     // Binding texture stages
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(surface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(surface))) {
       Logger::err("D3D7Device::SetTexture: Received an unwrapped texture");
       return DDERR_UNSUPPORTED;
     }
@@ -1462,12 +1463,12 @@ namespace dxvk {
     if (unlikely(dst_surface == nullptr || src_surface == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(src_surface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(src_surface))) {
       Logger::err("D3D7Device::Load: Unwrapped surface source");
       return DDERR_UNSUPPORTED;
     }
 
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(dst_surface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(dst_surface))) {
       Logger::err("D3D7Device::Load: Unwrapped surface destination");
       return DDERR_UNSUPPORTED;
     }

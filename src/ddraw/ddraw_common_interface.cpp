@@ -8,14 +8,10 @@
 
 #include "d3d3/d3d3_interface.h"
 
-#include <algorithm>
-
 namespace dxvk {
 
   DWORD DDrawCommonInterface::s_displayModeBitDepth     = 0u;
   DWORD DDrawCommonInterface::s_prevDisplayModeBitDepth = 0u;
-
-  std::atomic<D3DTEXTUREHANDLE> DDrawCommonInterface::s_textureHandle = { 0u };
 
   DDrawCommonInterface::DDrawCommonInterface(
         Com<d3d9::IDirect3D9>&& d3d9Intf,
@@ -60,122 +56,6 @@ namespace dxvk {
     }
 
     return nullptr;
-  }
-
-  bool DDrawCommonInterface::IsWrappedSurface(IDirectDrawSurface* surface) {
-    auto it = s_surfaces.find(surface);
-    if (likely(it != s_surfaces.end()))
-      return true;
-
-    return false;
-  }
-
-  void DDrawCommonInterface::AddWrappedSurface(IDirectDrawSurface* surface) {
-    s_surfaces.insert(surface);
-  }
-
-  void DDrawCommonInterface::RemoveWrappedSurface(IDirectDrawSurface* surface) {
-    auto it = s_surfaces.find(surface);
-    if (likely(it != s_surfaces.end())) {
-      s_surfaces.erase(it);
-    } else {
-      Logger::warn("DDrawCommonInterface::RemoveWrappedSurface: Surface not found");
-    }
-  }
-
-  bool DDrawCommonInterface::IsWrappedSurface(IDirectDrawSurface2* surface) {
-    auto it = s_surfaces2.find(surface);
-    if (likely(it != s_surfaces2.end()))
-      return true;
-
-    return false;
-  }
-
-  void DDrawCommonInterface::AddWrappedSurface(IDirectDrawSurface2* surface) {
-    s_surfaces2.insert(surface);
-  }
-
-  void DDrawCommonInterface::RemoveWrappedSurface(IDirectDrawSurface2* surface) {
-    auto it = s_surfaces2.find(surface);
-    if (likely(it != s_surfaces2.end())) {
-      s_surfaces2.erase(it);
-    } else {
-      Logger::warn("DDrawCommonInterface::RemoveWrappedSurface: Surface not found");
-    }
-  }
-
-  bool DDrawCommonInterface::IsWrappedSurface(IDirectDrawSurface3* surface) {
-    auto it = s_surfaces3.find(surface);
-    if (likely(it != s_surfaces3.end()))
-      return true;
-
-    return false;
-  }
-
-  void DDrawCommonInterface::AddWrappedSurface(IDirectDrawSurface3* surface) {
-    s_surfaces3.insert(surface);
-  }
-
-  void DDrawCommonInterface::RemoveWrappedSurface(IDirectDrawSurface3* surface) {
-    auto it = s_surfaces3.find(surface);
-    if (likely(it != s_surfaces3.end())) {
-      s_surfaces3.erase(it);
-    } else {
-      Logger::warn("DDrawCommonInterface::RemoveWrappedSurface: Surface not found");
-    }
-  }
-
-  bool DDrawCommonInterface::IsWrappedSurface(IDirectDrawSurface4* surface) {
-    auto it = s_surfaces4.find(surface);
-    if (likely(it != s_surfaces4.end()))
-      return true;
-
-    return false;
-  }
-
-  void DDrawCommonInterface::AddWrappedSurface(IDirectDrawSurface4* surface) {
-    s_surfaces4.insert(surface);
-  }
-
-  void DDrawCommonInterface::RemoveWrappedSurface(IDirectDrawSurface4* surface) {
-    auto it = s_surfaces4.find(surface);
-    if (likely(it != s_surfaces4.end())) {
-      s_surfaces4.erase(it);
-    } else {
-      Logger::warn("DDrawCommonInterface::RemoveWrappedSurface: Surface not found");
-    }
-  }
-
-  bool DDrawCommonInterface::IsWrappedSurface(IDirectDrawSurface7* surface) {
-    auto it = s_surfaces7.find(surface);
-    if (likely(it != s_surfaces7.end()))
-      return true;
-
-    return false;
-  }
-
-  void DDrawCommonInterface::AddWrappedSurface(IDirectDrawSurface7* surface) {
-    s_surfaces7.insert(surface);
-  }
-
-  void DDrawCommonInterface::RemoveWrappedSurface(IDirectDrawSurface7* surface) {
-    auto it = s_surfaces7.find(surface);
-    if (likely(it != s_surfaces7.end())) {
-      s_surfaces7.erase(it);
-    } else {
-      Logger::warn("DDrawCommonInterface::RemoveWrappedSurface: Surface not found");
-    }
-  }
-
-  D3DCommonTexture* DDrawCommonInterface::GetCommonTextureFromTextureHandle(D3DTEXTUREHANDLE handle) {
-    auto texturesIter = s_textures.find(handle);
-
-    if (unlikely(texturesIter == s_textures.end())) {
-      Logger::warn(str::format("DDrawCommonInterface::GetCommonTextureFromTextureHandle: Invalid handle: ", handle));
-      return nullptr;
-    }
-
-    return texturesIter->second;
   }
 
 }

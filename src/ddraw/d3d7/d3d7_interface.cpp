@@ -3,6 +3,8 @@
 #include "d3d7_device.h"
 #include "d3d7_buffer.h"
 
+#include "../ddraw_common_surface.h"
+
 #include "../ddraw7/ddraw7_interface.h"
 #include "../ddraw7/ddraw7_surface.h"
 
@@ -186,7 +188,7 @@ namespace dxvk {
       return DDERR_INVALIDPARAMS;
 
     Com<DDraw7Surface> rt7;
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(surface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(surface))) {
       Logger::err("D3D7Interface::CreateDevice: Unwrapped surface passed as RT");
       return DDERR_UNSUPPORTED;
     } else {

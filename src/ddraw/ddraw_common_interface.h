@@ -4,11 +4,9 @@
 #include "ddraw_options.h"
 #include "ddraw_format.h"
 
-#include <vector>
-#include <unordered_set>
-#include <unordered_map>
-
 #include "../d3d9/d3d9_bridge.h"
+
+#include <vector>
 
 namespace dxvk {
 
@@ -42,55 +40,6 @@ namespace dxvk {
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
 
     D3D3Interface* GetOrCreateD3D3Interface();
-
-    static bool IsWrappedSurface(IDirectDrawSurface* surface);
-
-    static void AddWrappedSurface(IDirectDrawSurface* surface);
-
-    static void RemoveWrappedSurface(IDirectDrawSurface* surface);
-
-    static bool IsWrappedSurface(IDirectDrawSurface2* surface);
-
-    static void AddWrappedSurface(IDirectDrawSurface2* surface);
-
-    static void RemoveWrappedSurface(IDirectDrawSurface2* surface);
-
-    static bool IsWrappedSurface(IDirectDrawSurface3* surface);
-
-    static void AddWrappedSurface(IDirectDrawSurface3* surface);
-
-    static void RemoveWrappedSurface(IDirectDrawSurface3* surface);
-
-    static bool IsWrappedSurface(IDirectDrawSurface4* surface);
-
-    static void AddWrappedSurface(IDirectDrawSurface4* surface);
-
-    static void RemoveWrappedSurface(IDirectDrawSurface4* surface);
-
-    static bool IsWrappedSurface(IDirectDrawSurface7* surface);
-
-    static void AddWrappedSurface(IDirectDrawSurface7* surface);
-
-    static void RemoveWrappedSurface(IDirectDrawSurface7* surface);
-
-    static D3DCommonTexture* GetCommonTextureFromTextureHandle(D3DTEXTUREHANDLE handle);
-
-    static D3DTEXTUREHANDLE GetNextTextureHandle() {
-      return ++s_textureHandle;
-    }
-
-    static void EmplaceTexture(D3DTEXTUREHANDLE handle, D3DCommonTexture* commonTex) {
-      s_textures.emplace(std::piecewise_construct,
-                         std::forward_as_tuple(handle),
-                         std::forward_as_tuple(commonTex));
-    }
-
-    static void ReleaseTextureHandle(D3DTEXTUREHANDLE handle) {
-      auto textureIter = s_textures.find(handle);
-
-      if (likely(textureIter != s_textures.end()))
-        s_textures.erase(textureIter);
-    }
 
     void MarkAsInitialized() {
       m_isInitialized = true;
@@ -162,18 +111,6 @@ namespace dxvk {
         m_d3d9Intf->GetAdapterIdentifier(0, 0, &m_adapterIdentifier9);
 
       return &m_adapterIdentifier9;
-    }
-
-    const std::vector<DDSURFACEDESC2>& GetDisplayModes(bool enumRefreshRates) {
-      if (m_enumRefreshRates != enumRefreshRates) {
-        m_displayModes.clear();
-        m_enumRefreshRates = enumRefreshRates;
-      }
-
-      if (!m_displayModes.size())
-        CacheDisplayModes(m_enumRefreshRates);
-
-      return m_displayModes;
     }
 
     const D3DOptions* GetOptions() const {
@@ -263,6 +200,18 @@ namespace dxvk {
 
     static void RestoreDisplayModeBitDepth() {
       std::swap(s_displayModeBitDepth, s_prevDisplayModeBitDepth);
+    }
+
+    const std::vector<DDSURFACEDESC2>& GetDisplayModes(bool enumRefreshRates) {
+      if (m_enumRefreshRates != enumRefreshRates) {
+        m_displayModes.clear();
+        m_enumRefreshRates = enumRefreshRates;
+      }
+
+      if (!m_displayModes.size())
+        CacheDisplayModes(m_enumRefreshRates);
+
+      return m_displayModes;
     }
 
   private:
@@ -412,7 +361,6 @@ namespace dxvk {
     DDrawModeSize                     m_modeSize           = { };
 
     d3d9::D3DADAPTER_IDENTIFIER9      m_adapterIdentifier9 = { };
-    std::vector<DDSURFACEDESC2>       m_displayModes;
 
     D3DOptions                        m_d3dOptions;
 
@@ -431,23 +379,11 @@ namespace dxvk {
     // that gets created through a DirectDrawCreate(Ex) call
     IUnknown*                         m_origin             = nullptr;
 
+    std::vector<DDSURFACEDESC2>       m_displayModes;
+
     static DWORD                      s_displayModeBitDepth;
     // We also need to track the old state for RestoreDisplayMode()
     static DWORD                      s_prevDisplayModeBitDepth;
-
-    // Tests have indicated that once created, texture handles are shared across
-    // all devices and DDraw interfaces, regardless of their relation
-    static std::atomic<D3DTEXTUREHANDLE> s_textureHandle;
-    static inline std::unordered_map<D3DTEXTUREHANDLE, D3DCommonTexture*> s_textures;
-
-    // Keep wrapped surface tracking shared between all DDraw interfaces as tests
-    // as well as some games (e.g. GTA 2) depend on wrapped surface lookups across
-    // unrelated DDraw interface objects... yes, really...
-    static inline std::unordered_set<IDirectDrawSurface7*> s_surfaces7;
-    static inline std::unordered_set<IDirectDrawSurface4*> s_surfaces4;
-    static inline std::unordered_set<IDirectDrawSurface3*> s_surfaces3;
-    static inline std::unordered_set<IDirectDrawSurface2*> s_surfaces2;
-    static inline std::unordered_set<IDirectDrawSurface*>  s_surfaces;
 
   };
 
