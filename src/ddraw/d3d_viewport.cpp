@@ -279,7 +279,7 @@ namespace dxvk {
       return D3D_OK;
 
     if (likely(hMat)) {
-      D3DCommonMaterial* commonMaterial = D3DCommonInterface::GetCommonMaterialFromHandle(hMat);
+      D3DCommonMaterial* commonMaterial = D3DCommonMaterial::GetCommonMaterialFromHandle(hMat);
       if (unlikely(commonMaterial == nullptr))
         return DDERR_INVALIDPARAMS;
     }
@@ -304,7 +304,7 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE D3DViewport::SetBackgroundDepth(IDirectDrawSurface* surface) {
     if (unlikely(surface != nullptr
-             && !DDrawCommonInterface::IsWrappedSurface(surface))) {
+             && !DDrawCommonSurface::IsWrappedSurface(surface))) {
       Logger::err("D3DViewport::SetBackgroundDepth: Received an unwrapped surface");
       return DDERR_UNSUPPORTED;
     }
@@ -374,7 +374,7 @@ namespace dxvk {
     }
 
     static constexpr D3DCOLOR defaultColor = D3DCOLOR_ARGB(0, 0, 0, 0);
-    D3DCommonMaterial* commonMaterial = D3DCommonInterface::GetCommonMaterialFromHandle(m_materialHandle);
+    D3DCommonMaterial* commonMaterial = D3DCommonMaterial::GetCommonMaterialFromHandle(m_materialHandle);
     D3DCOLOR clearColor = commonMaterial != nullptr ? commonMaterial->GetMaterialColor() : defaultColor;
 
     // TODO: Account for any set background depth surface, though in practice
@@ -542,7 +542,7 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE D3DViewport::SetBackgroundDepth2(IDirectDrawSurface4* surface) {
     if (unlikely(surface != nullptr
-             && !DDrawCommonInterface::IsWrappedSurface(surface))) {
+             && !DDrawCommonSurface::IsWrappedSurface(surface))) {
       Logger::err("D3DViewport::SetBackgroundDepth2: Received an unwrapped surface");
       return DDERR_UNSUPPORTED;
     }

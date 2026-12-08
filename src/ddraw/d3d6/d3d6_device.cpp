@@ -2,6 +2,8 @@
 
 #include "../d3d_viewport.h"
 #include "../d3d_common_material.h"
+#include "../d3d_common_texture.h"
+#include "../ddraw_common_surface.h"
 #include "../ddraw_common_interface.h"
 
 #include "d3d6_buffer.h"
@@ -445,7 +447,7 @@ namespace dxvk {
     if (unlikely(surface == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(surface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(surface))) {
       Logger::err("D3D6Device::SetRenderTarget: Received an unwrapped RT");
       return DDERR_UNSUPPORTED;
     }
@@ -1019,7 +1021,7 @@ namespace dxvk {
         D3DCommonTexture* commonTex = nullptr;
 
         if (likely(dwRenderState != 0)) {
-          commonTex = DDrawCommonInterface::GetCommonTextureFromTextureHandle(dwRenderState);
+          commonTex = D3DCommonTexture::GetCommonTextureFromHandle(dwRenderState);
           DDraw4Surface* surface4 = commonTex != nullptr ? commonTex->GetDD4Surface() : nullptr;
           if (unlikely(surface4 == nullptr))
             return DDERR_INVALIDPARAMS;
@@ -1433,7 +1435,7 @@ namespace dxvk {
           return D3D_OK;
         }
 
-        D3DCommonMaterial* commonMaterial = D3DCommonInterface::GetCommonMaterialFromHandle(dwLightState);
+        D3DCommonMaterial* commonMaterial = D3DCommonMaterial::GetCommonMaterialFromHandle(dwLightState);
         if (unlikely(commonMaterial == nullptr))
           return DDERR_INVALIDPARAMS;
 

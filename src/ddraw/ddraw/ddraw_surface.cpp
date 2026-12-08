@@ -90,7 +90,7 @@ namespace dxvk {
       }
     }
 
-    DDrawCommonInterface::AddWrappedSurface(this);
+    DDrawCommonSurface::AddWrappedSurface(this);
 
     m_commonSurf->SetDDSurface(this);
 
@@ -122,7 +122,7 @@ namespace dxvk {
       m_parentSurf->SetAttachedDepthStencil(nullptr);
     }
 
-    DDrawCommonInterface::RemoveWrappedSurface(this);
+    DDrawCommonSurface::RemoveWrappedSurface(this);
 
     if (m_depthStencil != nullptr)
       m_depthStencil->SetParentSurface(nullptr);
@@ -365,7 +365,7 @@ namespace dxvk {
     if (unlikely(lpDDSAttachedSurface == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(lpDDSAttachedSurface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(lpDDSAttachedSurface))) {
       Logger::err("DDrawSurface::AddAttachedSurface: Received an unwrapped surface");
       return DDERR_CANNOTATTACHSURFACE;
     }
@@ -399,7 +399,7 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE DDrawSurface::Blt(LPRECT lpDestRect, LPDIRECTDRAWSURFACE lpDDSrcSurface, LPRECT lpSrcRect, DWORD dwFlags, LPDDBLTFX lpDDBltFx) {
     if (unlikely(lpDDSrcSurface != nullptr
-             && !DDrawCommonInterface::IsWrappedSurface(lpDDSrcSurface))) {
+             && !DDrawCommonSurface::IsWrappedSurface(lpDDSrcSurface))) {
       Logger::err("DDrawSurface::Blt: Received an unwrapped source surface");
       return DDERR_UNSUPPORTED;
     }
@@ -467,7 +467,7 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE DDrawSurface::BltFast(DWORD dwX, DWORD dwY, LPDIRECTDRAWSURFACE lpDDSrcSurface, LPRECT lpSrcRect, DWORD dwTrans) {
     if (unlikely(lpDDSrcSurface != nullptr
-             && !DDrawCommonInterface::IsWrappedSurface(lpDDSrcSurface))) {
+             && !DDrawCommonSurface::IsWrappedSurface(lpDDSrcSurface))) {
       Logger::err("DDrawSurface::BltFast: Received an unwrapped source surface");
       return DDERR_UNSUPPORTED;
     }
@@ -532,7 +532,7 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE DDrawSurface::DeleteAttachedSurface(DWORD dwFlags, LPDIRECTDRAWSURFACE lpDDSAttachedSurface) {
     if (unlikely(lpDDSAttachedSurface != nullptr
-             && !DDrawCommonInterface::IsWrappedSurface(lpDDSAttachedSurface))) {
+             && !DDrawCommonSurface::IsWrappedSurface(lpDDSAttachedSurface))) {
       Logger::err("DDrawSurface::DeleteAttachedSurface: Received an unwrapped surface");
       return DDERR_UNSUPPORTED;
     }
@@ -633,7 +633,7 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE DDrawSurface::Flip(LPDIRECTDRAWSURFACE lpDDSurfaceTargetOverride, DWORD dwFlags) {
     if (unlikely(lpDDSurfaceTargetOverride != nullptr
-             && !DDrawCommonInterface::IsWrappedSurface(lpDDSurfaceTargetOverride))) {
+             && !DDrawCommonSurface::IsWrappedSurface(lpDDSurfaceTargetOverride))) {
       Logger::err("DDrawSurface::Flip: Received an unwrapped override surface");
       return DDERR_UNSUPPORTED;
     }
@@ -1051,7 +1051,7 @@ namespace dxvk {
     if (unlikely(lpDDDestSurface == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(lpDDDestSurface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(lpDDDestSurface))) {
       Logger::err("DDrawSurface::UpdateOverlay: Received an unwrapped surface");
       return DDERR_UNSUPPORTED;
     }
@@ -1067,7 +1067,7 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE DDrawSurface::UpdateOverlayZOrder(DWORD dwFlags, LPDIRECTDRAWSURFACE lpDDSReference) {
     if (unlikely(lpDDSReference != nullptr
-              && !DDrawCommonInterface::IsWrappedSurface(lpDDSReference))) {
+              && !DDrawCommonSurface::IsWrappedSurface(lpDDSReference))) {
       Logger::err("DDrawSurface::UpdateOverlayZOrder: Received an unwrapped surface");
       return DDERR_UNSUPPORTED;
     }

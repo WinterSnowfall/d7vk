@@ -5,6 +5,8 @@
 
 #include "ddraw_common_surface.h"
 
+#include <unordered_map>
+
 namespace dxvk {
 
   class DDrawSurface;
@@ -24,6 +26,12 @@ namespace dxvk {
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
 
     HRESULT GetHandleCommon(LPD3DTEXTUREHANDLE lpHandle);
+
+    static D3DCommonTexture* GetCommonTextureFromHandle(D3DTEXTUREHANDLE handle);
+
+    static void EmplaceTexture(D3DTEXTUREHANDLE handle, D3DCommonTexture* commonTex);
+
+    static void ReleaseTextureHandle(D3DTEXTUREHANDLE handle);
 
     DDrawCommonSurface* GetCommonSurface() const {
       return m_commonSurf;
@@ -69,6 +77,11 @@ namespace dxvk {
 
     D3D5Texture*        m_texture5      = nullptr;
     D3D3Texture*        m_texture3      = nullptr;
+
+    // Tests have indicated that once created, texture handles are shared across
+    // all devices and DDraw interfaces, regardless of their relation
+    static std::atomic<D3DTEXTUREHANDLE> s_textureHandle;
+    static inline std::unordered_map<D3DTEXTUREHANDLE, D3DCommonTexture*> s_textures;
 
   };
 

@@ -82,7 +82,7 @@ namespace dxvk {
       }
     }
 
-    DDrawCommonInterface::AddWrappedSurface(this);
+    DDrawCommonSurface::AddWrappedSurface(this);
 
     m_commonSurf->SetDD2Surface(this);
 
@@ -98,7 +98,7 @@ namespace dxvk {
       m_parentSurf->SetAttachedDepthStencil(nullptr);
     }
 
-    DDrawCommonInterface::RemoveWrappedSurface(this);
+    DDrawCommonSurface::RemoveWrappedSurface(this);
 
     if (m_depthStencil != nullptr)
       m_depthStencil->SetParentSurface(nullptr);
@@ -227,9 +227,9 @@ namespace dxvk {
     if (unlikely(lpDDSAttachedSurface == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(lpDDSAttachedSurface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(lpDDSAttachedSurface))) {
       // Some games, like Nightmare Creatures, try to attach an IDirectDrawSurface depth stencil directly...
-      if (likely(DDrawCommonInterface::IsWrappedSurface(reinterpret_cast<IDirectDrawSurface*>(lpDDSAttachedSurface))))
+      if (likely(DDrawCommonSurface::IsWrappedSurface(reinterpret_cast<IDirectDrawSurface*>(lpDDSAttachedSurface))))
         return m_parent->AddAttachedSurface(reinterpret_cast<IDirectDrawSurface*>(lpDDSAttachedSurface));
 
       Logger::err("DDraw2Surface::AddAttachedSurface: Received an unwrapped surface");
@@ -266,8 +266,8 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::Blt(LPRECT lpDestRect, LPDIRECTDRAWSURFACE2 lpDDSrcSurface, LPRECT lpSrcRect, DWORD dwFlags, LPDDBLTFX lpDDBltFx) {
     if (unlikely(lpDDSrcSurface != nullptr
-             && !DDrawCommonInterface::IsWrappedSurface(lpDDSrcSurface))) {
-      if (likely(DDrawCommonInterface::IsWrappedSurface(reinterpret_cast<IDirectDrawSurface*>(lpDDSrcSurface))))
+             && !DDrawCommonSurface::IsWrappedSurface(lpDDSrcSurface))) {
+      if (likely(DDrawCommonSurface::IsWrappedSurface(reinterpret_cast<IDirectDrawSurface*>(lpDDSrcSurface))))
         return m_parent->Blt(lpDestRect, reinterpret_cast<IDirectDrawSurface*>(lpDDSrcSurface), lpSrcRect, dwFlags, lpDDBltFx);
 
       Logger::err("DDraw2Surface::Blt: Received an unwrapped source surface");
@@ -338,8 +338,8 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::BltFast(DWORD dwX, DWORD dwY, LPDIRECTDRAWSURFACE2 lpDDSrcSurface, LPRECT lpSrcRect, DWORD dwTrans) {
     if (unlikely(lpDDSrcSurface != nullptr
-             && !DDrawCommonInterface::IsWrappedSurface(lpDDSrcSurface))) {
-      if (likely(DDrawCommonInterface::IsWrappedSurface(reinterpret_cast<IDirectDrawSurface*>(lpDDSrcSurface))))
+             && !DDrawCommonSurface::IsWrappedSurface(lpDDSrcSurface))) {
+      if (likely(DDrawCommonSurface::IsWrappedSurface(reinterpret_cast<IDirectDrawSurface*>(lpDDSrcSurface))))
         return m_parent->BltFast(dwX, dwY, reinterpret_cast<IDirectDrawSurface*>(lpDDSrcSurface), lpSrcRect, dwTrans);
 
       Logger::err("DDraw2Surface::BltFast: Received an unwrapped source surface");
@@ -407,9 +407,9 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::DeleteAttachedSurface(DWORD dwFlags, LPDIRECTDRAWSURFACE2 lpDDSAttachedSurface) {
     if (unlikely(lpDDSAttachedSurface != nullptr
-             && !DDrawCommonInterface::IsWrappedSurface(lpDDSAttachedSurface))) {
+             && !DDrawCommonSurface::IsWrappedSurface(lpDDSAttachedSurface))) {
       // Some games, like Nightmare Creatures, try to attach an IDirectDrawSurface depth stencil directly...
-      if (likely(DDrawCommonInterface::IsWrappedSurface(reinterpret_cast<IDirectDrawSurface*>(lpDDSAttachedSurface))))
+      if (likely(DDrawCommonSurface::IsWrappedSurface(reinterpret_cast<IDirectDrawSurface*>(lpDDSAttachedSurface))))
         return m_parent->DeleteAttachedSurface(dwFlags, reinterpret_cast<IDirectDrawSurface*>(lpDDSAttachedSurface));
 
       Logger::err("DDraw2Surface::DeleteAttachedSurface: Received an unwrapped surface");
@@ -468,7 +468,7 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::Flip(LPDIRECTDRAWSURFACE2 lpDDSurfaceTargetOverride, DWORD dwFlags) {
     if (unlikely(lpDDSurfaceTargetOverride != nullptr
-             && !DDrawCommonInterface::IsWrappedSurface(lpDDSurfaceTargetOverride))) {
+             && !DDrawCommonSurface::IsWrappedSurface(lpDDSurfaceTargetOverride))) {
       Logger::err("DDraw2Surface::Flip: Received an unwrapped override surface");
       return DDERR_UNSUPPORTED;
     }
@@ -888,7 +888,7 @@ namespace dxvk {
     if (unlikely(lpDDDestSurface == nullptr))
       return DDERR_INVALIDPARAMS;
 
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(lpDDDestSurface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(lpDDDestSurface))) {
       Logger::err("DDraw2Surface::UpdateOverlay: Received an unwrapped surface");
       return DDERR_UNSUPPORTED;
     }
@@ -904,7 +904,7 @@ namespace dxvk {
 
   HRESULT STDMETHODCALLTYPE DDraw2Surface::UpdateOverlayZOrder(DWORD dwFlags, LPDIRECTDRAWSURFACE2 lpDDSReference) {
     if (unlikely(lpDDSReference != nullptr
-              && !DDrawCommonInterface::IsWrappedSurface(lpDDSReference))) {
+              && !DDrawCommonSurface::IsWrappedSurface(lpDDSReference))) {
       Logger::err("DDraw2Surface::UpdateOverlayZOrder: Received an unwrapped surface");
       return DDERR_UNSUPPORTED;
     }

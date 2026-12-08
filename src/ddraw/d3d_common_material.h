@@ -2,6 +2,8 @@
 
 #include "ddraw_include.h"
 
+#include <unordered_map>
+
 namespace dxvk {
 
   class D3DCommonDevice;
@@ -25,6 +27,12 @@ namespace dxvk {
     HRESULT GetMaterialCommon(D3DMATERIAL* data);
 
     HRESULT GetHandleCommon(D3DMATERIALHANDLE* handle);
+
+    static D3DCommonMaterial* GetCommonMaterialFromHandle(D3DMATERIALHANDLE handle);
+
+    static void EmplaceMaterial(D3DMATERIALHANDLE handle, D3DCommonMaterial* commonMaterial);
+
+    static void ReleaseMaterialHandle(D3DMATERIALHANDLE handle);
 
     const d3d9::D3DMATERIAL9* GetD3D9Material() const {
       return &m_material9;
@@ -77,6 +85,11 @@ namespace dxvk {
     D3D6Material*      m_material6      = nullptr;
     D3D5Material*      m_material5      = nullptr;
     D3D3Material*      m_material3      = nullptr;
+
+    // Tests have indicated that once created, material handles are shared across
+    // all devices and D3D interfaces, regardless of their relation
+    static std::atomic<D3DMATERIALHANDLE> s_materialHandle;
+    static inline std::unordered_map<D3DMATERIALHANDLE, D3DCommonMaterial*> s_materials;
 
   };
 

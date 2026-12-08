@@ -267,4 +267,109 @@ namespace dxvk {
     return DDERR_GENERIC;
   }
 
+  bool DDrawCommonSurface::IsWrappedSurface(IDirectDrawSurface* surface) {
+    auto it = s_surfaces.find(surface);
+    if (likely(it != s_surfaces.end()))
+      return true;
+
+    return false;
+  }
+
+  void DDrawCommonSurface::AddWrappedSurface(IDirectDrawSurface* surface) {
+    s_surfaces.insert(surface);
+  }
+
+  void DDrawCommonSurface::RemoveWrappedSurface(IDirectDrawSurface* surface) {
+    auto it = s_surfaces.find(surface);
+    if (likely(it != s_surfaces.end())) {
+      s_surfaces.erase(it);
+    } else {
+      Logger::warn("DDrawCommonSurface::RemoveWrappedSurface: Surface not found");
+    }
+  }
+
+  bool DDrawCommonSurface::IsWrappedSurface(IDirectDrawSurface2* surface) {
+    auto it = s_surfaces2.find(surface);
+    if (likely(it != s_surfaces2.end()))
+      return true;
+
+    return false;
+  }
+
+  void DDrawCommonSurface::AddWrappedSurface(IDirectDrawSurface2* surface) {
+    s_surfaces2.insert(surface);
+  }
+
+  void DDrawCommonSurface::RemoveWrappedSurface(IDirectDrawSurface2* surface) {
+    auto it = s_surfaces2.find(surface);
+    if (likely(it != s_surfaces2.end())) {
+      s_surfaces2.erase(it);
+    } else {
+      Logger::warn("DDrawCommonSurface::RemoveWrappedSurface: Surface not found");
+    }
+  }
+
+  bool DDrawCommonSurface::IsWrappedSurface(IDirectDrawSurface3* surface) {
+    auto it = s_surfaces3.find(surface);
+    if (likely(it != s_surfaces3.end()))
+      return true;
+
+    return false;
+  }
+
+  void DDrawCommonSurface::AddWrappedSurface(IDirectDrawSurface3* surface) {
+    s_surfaces3.insert(surface);
+  }
+
+  void DDrawCommonSurface::RemoveWrappedSurface(IDirectDrawSurface3* surface) {
+    auto it = s_surfaces3.find(surface);
+    if (likely(it != s_surfaces3.end())) {
+      s_surfaces3.erase(it);
+    } else {
+      Logger::warn("DDrawCommonSurface::RemoveWrappedSurface: Surface not found");
+    }
+  }
+
+  bool DDrawCommonSurface::IsWrappedSurface(IDirectDrawSurface4* surface) {
+    auto it = s_surfaces4.find(surface);
+    if (likely(it != s_surfaces4.end()))
+      return true;
+
+    return false;
+  }
+
+  void DDrawCommonSurface::AddWrappedSurface(IDirectDrawSurface4* surface) {
+    s_surfaces4.insert(surface);
+  }
+
+  void DDrawCommonSurface::RemoveWrappedSurface(IDirectDrawSurface4* surface) {
+    auto it = s_surfaces4.find(surface);
+    if (likely(it != s_surfaces4.end())) {
+      s_surfaces4.erase(it);
+    } else {
+      Logger::warn("DDrawCommonSurface::RemoveWrappedSurface: Surface not found");
+    }
+  }
+
+  bool DDrawCommonSurface::IsWrappedSurface(IDirectDrawSurface7* surface) {
+    auto it = s_surfaces7.find(surface);
+    if (likely(it != s_surfaces7.end()))
+      return true;
+
+    return false;
+  }
+
+  void DDrawCommonSurface::AddWrappedSurface(IDirectDrawSurface7* surface) {
+    s_surfaces7.insert(surface);
+  }
+
+  void DDrawCommonSurface::RemoveWrappedSurface(IDirectDrawSurface7* surface) {
+    auto it = s_surfaces7.find(surface);
+    if (likely(it != s_surfaces7.end())) {
+      s_surfaces7.erase(it);
+    } else {
+      Logger::warn("DDrawCommonSurface::RemoveWrappedSurface: Surface not found");
+    }
+  }
+
 }

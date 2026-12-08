@@ -10,6 +10,8 @@
 #include "ddraw_clipper.h"
 #include "ddraw_palette.h"
 
+#include <unordered_set>
+
 namespace dxvk {
 
   enum class D3D9SurfaceType : uint8_t {
@@ -47,6 +49,36 @@ namespace dxvk {
     HRESULT InitializeD3D9(const bool initRenderTarget);
 
     HRESULT InitializeOrUploadD3D9();
+
+    static bool IsWrappedSurface(IDirectDrawSurface* surface);
+
+    static void AddWrappedSurface(IDirectDrawSurface* surface);
+
+    static void RemoveWrappedSurface(IDirectDrawSurface* surface);
+
+    static bool IsWrappedSurface(IDirectDrawSurface2* surface);
+
+    static void AddWrappedSurface(IDirectDrawSurface2* surface);
+
+    static void RemoveWrappedSurface(IDirectDrawSurface2* surface);
+
+    static bool IsWrappedSurface(IDirectDrawSurface3* surface);
+
+    static void AddWrappedSurface(IDirectDrawSurface3* surface);
+
+    static void RemoveWrappedSurface(IDirectDrawSurface3* surface);
+
+    static bool IsWrappedSurface(IDirectDrawSurface4* surface);
+
+    static void AddWrappedSurface(IDirectDrawSurface4* surface);
+
+    static void RemoveWrappedSurface(IDirectDrawSurface4* surface);
+
+    static bool IsWrappedSurface(IDirectDrawSurface7* surface);
+
+    static void AddWrappedSurface(IDirectDrawSurface7* surface);
+
+    static void RemoveWrappedSurface(IDirectDrawSurface7* surface);
 
     bool IsInitialized() const {
       return m_surface9 != nullptr;
@@ -609,6 +641,15 @@ namespace dxvk {
     // Track the origin surface, as in the DDraw surface
     // that gets created through a CreateSurface call
     IUnknown*                        m_origin           = nullptr;
+
+    // Keep wrapped surface tracking shared between all DDraw interfaces as tests
+    // as well as some games (e.g. GTA 2) depend on wrapped surface lookups across
+    // unrelated DDraw interface objects... yes, really...
+    static inline std::unordered_set<IDirectDrawSurface7*> s_surfaces7;
+    static inline std::unordered_set<IDirectDrawSurface4*> s_surfaces4;
+    static inline std::unordered_set<IDirectDrawSurface3*> s_surfaces3;
+    static inline std::unordered_set<IDirectDrawSurface2*> s_surfaces2;
+    static inline std::unordered_set<IDirectDrawSurface*>  s_surfaces;
 
   };
 

@@ -2,6 +2,8 @@
 
 #include "../d3d_common_device.h"
 
+#include "../ddraw_common_surface.h"
+
 #include "../ddraw_clipper.h"
 #include "../ddraw_palette.h"
 
@@ -346,7 +348,7 @@ namespace dxvk {
 
     InitReturnPtr(lplpDupDDSurface);
 
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(lpDDSurface))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(lpDDSurface))) {
       Logger::err("DDraw2Interface::DuplicateSurface: Received an unwrapped surface");
       return DDERR_CANTDUPLICATE;
     }
@@ -548,7 +550,7 @@ namespace dxvk {
     if (unlikely(FAILED(hr)))
       return hr;
 
-    if (unlikely(DDrawCommonInterface::IsWrappedSurface(gdiSurfaceProxied.ptr()))) {
+    if (unlikely(DDrawCommonSurface::IsWrappedSurface(gdiSurfaceProxied.ptr()))) {
       *lplpGDIDDSurface = gdiSurfaceProxied.ref();
     } else {
       try {

@@ -1,16 +1,17 @@
 #include "d3d_common_material.h"
 
-#include "d3d_common_interface.h"
 #include "d3d_common_device.h"
 
 namespace dxvk {
+
+  std::atomic<D3DMATERIALHANDLE> D3DCommonMaterial::s_materialHandle = { 0u };
 
   D3DCommonMaterial::D3DCommonMaterial() {
   }
 
   D3DCommonMaterial::~D3DCommonMaterial() {
     if (m_materialHandle)
-      D3DCommonInterface::ReleaseMaterialHandle(m_materialHandle);
+      D3DCommonMaterial::ReleaseMaterialHandle(m_materialHandle);
   }
 
   HRESULT STDMETHODCALLTYPE D3DCommonMaterial::QueryInterface(REFIID riid, void** ppvObject) {
@@ -51,13 +52,39 @@ namespace dxvk {
 
   HRESULT D3DCommonMaterial::GetHandleCommon(D3DMATERIALHANDLE* handle) {
     if (!m_materialHandle) {
-      m_materialHandle = D3DCommonInterface::GetNextMaterialHandle();
-      D3DCommonInterface::EmplaceMaterial(m_materialHandle, this);
+      m_materialHandle = ++s_materialHandle;
+      D3DCommonMaterial::EmplaceMaterial(m_materialHandle, this);
     }
 
     *handle = m_materialHandle;
 
     return D3D_OK;
+  }
+
+  D3DCommonMaterial* D3DCommonMaterial::GetCommonMaterialFromHandle(D3DMATERIALHANDLE handle) {
+    if (unlikely(handle == 0))
+      return nullptr;
+
+    auto materialsIter = s_materials.find(handle);
+    if (unlikely(materialsIter == s_materials.end())) {
+      Logger::warn(str::format("D3DCommonMaterial::GetCommonMaterialFromHandle: Invalid handle: ", handle));
+      return nullptr;
+    }
+
+    return materialsIter->second;
+  }
+
+  void D3DCommonMaterial::EmplaceMaterial(D3DMATERIALHANDLE handle, D3DCommonMaterial* commonMaterial) {
+    s_materials.emplace(std::piecewise_construct,
+                        std::forward_as_tuple(handle),
+                        std::forward_as_tuple(commonMaterial));
+  }
+
+  void D3DCommonMaterial::ReleaseMaterialHandle(D3DMATERIALHANDLE handle) {
+    auto materialsIter = s_materials.find(handle);
+
+    if (likely(materialsIter != s_materials.end()))
+      s_materials.erase(materialsIter);
   }
 
 }

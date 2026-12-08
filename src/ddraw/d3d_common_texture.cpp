@@ -4,13 +4,15 @@
 
 namespace dxvk {
 
+  std::atomic<D3DTEXTUREHANDLE> D3DCommonTexture::s_textureHandle = { 0u };
+
   D3DCommonTexture::D3DCommonTexture(DDrawCommonSurface* commonSurf)
     : m_commonSurf ( commonSurf ) {
   }
 
   D3DCommonTexture::~D3DCommonTexture() {
     if (m_textureHandle)
-      DDrawCommonInterface::ReleaseTextureHandle(m_textureHandle);
+      D3DCommonTexture::ReleaseTextureHandle(m_textureHandle);
   }
 
   HRESULT STDMETHODCALLTYPE D3DCommonTexture::QueryInterface(REFIID riid, void** ppvObject) {
@@ -31,13 +33,39 @@ namespace dxvk {
     }
 
     if (!m_textureHandle) {
-      m_textureHandle = DDrawCommonInterface::GetNextTextureHandle();
-      DDrawCommonInterface::EmplaceTexture(m_textureHandle, this);
+      m_textureHandle = ++s_textureHandle;
+      D3DCommonTexture::EmplaceTexture(m_textureHandle, this);
     }
 
     *lpHandle = m_textureHandle;
 
     return D3D_OK;
+  }
+
+  D3DCommonTexture* D3DCommonTexture::GetCommonTextureFromHandle(D3DTEXTUREHANDLE handle) {
+    if (unlikely(handle == 0))
+      return nullptr;
+
+    auto texturesIter = s_textures.find(handle);
+    if (unlikely(texturesIter == s_textures.end())) {
+      Logger::warn(str::format("D3DCommonTexture::GetCommonTextureFromHandle: Invalid handle: ", handle));
+      return nullptr;
+    }
+
+    return texturesIter->second;
+  }
+
+  void D3DCommonTexture::EmplaceTexture(D3DTEXTUREHANDLE handle, D3DCommonTexture* commonTex) {
+    s_textures.emplace(std::piecewise_construct,
+                       std::forward_as_tuple(handle),
+                       std::forward_as_tuple(commonTex));
+  }
+
+  void D3DCommonTexture::ReleaseTextureHandle(D3DTEXTUREHANDLE handle) {
+    auto textureIter = s_textures.find(handle);
+
+    if (likely(textureIter != s_textures.end()))
+      s_textures.erase(textureIter);
   }
 
 }

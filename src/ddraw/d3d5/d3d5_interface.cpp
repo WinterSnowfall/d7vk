@@ -3,6 +3,8 @@
 #include "d3d5_device.h"
 #include "d3d5_material.h"
 
+#include "../ddraw_common_surface.h"
+
 #include "../d3d_light.h"
 #include "../d3d_viewport.h"
 
@@ -370,9 +372,9 @@ namespace dxvk {
       return DDERR_INVALIDPARAMS;
 
     Com<DDrawSurface> rt;
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(lpDDS))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(lpDDS))) {
       // Nightmare Creatures passes an IDirectDrawSurface3 surface as RT
-      if (unlikely(DDrawCommonInterface::IsWrappedSurface(reinterpret_cast<IDirectDrawSurface3*>(lpDDS)))) {
+      if (unlikely(DDrawCommonSurface::IsWrappedSurface(reinterpret_cast<IDirectDrawSurface3*>(lpDDS)))) {
         DDraw3Surface* ddraw3Surface = reinterpret_cast<DDraw3Surface*>(lpDDS);
         // A DDrawSurface usually exists, because a DDraw3Surface is obtained from it via
         // QueryInterface, however the passed surface can be obtained by GetAttachedSurface() calls

@@ -4,6 +4,8 @@
 #include "d3d6_buffer.h"
 #include "d3d6_material.h"
 
+#include "../ddraw_common_surface.h"
+
 #include "../d3d_light.h"
 #include "../d3d_viewport.h"
 
@@ -333,7 +335,7 @@ namespace dxvk {
       return DDERR_INVALIDPARAMS;
 
     Com<DDraw4Surface> rt4;
-    if (unlikely(!DDrawCommonInterface::IsWrappedSurface(lpDDS))) {
+    if (unlikely(!DDrawCommonSurface::IsWrappedSurface(lpDDS))) {
       Logger::err("D3D6Interface::CreateDevice: Unwrapped surface passed as RT");
       return DDERR_UNSUPPORTED;
     } else {
