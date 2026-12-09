@@ -7,9 +7,13 @@
 
 #include "../ddraw_common_interface.h"
 
-#include "../ddraw/ddraw_interface.h"
-
 namespace dxvk {
+
+  class DDrawInterface;
+
+  class D3D3Interface;
+  class D3D5Interface;
+  class D3D6Interface;
 
   class DDraw2Interface final : public DDrawWrappedObject<IUnknown, IDirectDraw2> {
 
@@ -72,7 +76,11 @@ namespace dxvk {
 
     Com<DDrawCommonInterface>  m_commonIntf;
 
-    Com<DDrawInterface, false> m_parentIntf;
+    Com<DDrawInterface, false> m_ddrawIntf;
+
+    Com<D3D3Interface, false>  m_d3d3Intf;
+    Com<D3D5Interface, false>  m_d3d5Intf;
+    Com<D3D6Interface, false>  m_d3d6Intf;
 
   };
 

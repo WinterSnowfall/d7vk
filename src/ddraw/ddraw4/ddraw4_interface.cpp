@@ -107,36 +107,35 @@ namespace dxvk {
     }
     // Standard way of retrieving a D3D3 interface
     if (unlikely(riid == __uuidof(IDirect3D))) {
-      if (m_commonIntf->GetDDInterface() != nullptr)
-        return m_commonIntf->GetDDInterface()->QueryInterface(riid, ppvObject);
+      // Initialize the IDirect3D interlocked object
+      if (unlikely(m_d3d3Intf == nullptr)) {
+        try {
+          m_d3d3Intf = new D3D3Interface(nullptr, m_commonIntf.ptr(), this);
+        } catch (const DxvkError& e) {
+          Logger::err(e.message());
+          return DDERR_GENERIC;
+        }
 
-      Com<D3D3Interface> d3d3Intf;
-      try {
-        d3d3Intf = new D3D3Interface(nullptr, m_commonIntf.ptr(), this);
-      } catch (const DxvkError& e) {
-        Logger::err(e.message());
-        return DDERR_GENERIC;
+        m_commonIntf->SetD3D3Interface(m_d3d3Intf.ptr());
       }
 
-      m_commonIntf->SetD3D3Interface(d3d3Intf.ptr());
-      *ppvObject = d3d3Intf.ref();
+      *ppvObject = m_d3d3Intf.ref();
 
       return S_OK;
     }
     // Standard way of retrieving a D3D5 interface
     if (unlikely(riid == __uuidof(IDirect3D2))) {
-      if (m_commonIntf->GetDDInterface() != nullptr)
-        return m_commonIntf->GetDDInterface()->QueryInterface(riid, ppvObject);
-
-      Com<D3D5Interface> d3d5Intf;
-      try {
-        d3d5Intf = new D3D5Interface(nullptr, m_commonIntf.ptr(), this);
-      } catch (const DxvkError& e) {
-        Logger::err(e.message());
-        return DDERR_GENERIC;
+      // Initialize the IDirect3D2 interlocked object
+      if (unlikely(m_d3d5Intf == nullptr)) {
+        try {
+          m_d3d5Intf = new D3D5Interface(nullptr, m_commonIntf.ptr(), this);
+        } catch (const DxvkError& e) {
+          Logger::err(e.message());
+          return DDERR_GENERIC;
+        }
       }
 
-      *ppvObject = d3d5Intf.ref();
+      *ppvObject = m_d3d5Intf.ref();
 
       return S_OK;
     }

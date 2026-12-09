@@ -10,6 +10,7 @@ namespace dxvk {
 
   class D3D3Interface;
   class D3D5Interface;
+  class D3D6Interface;
 
   class DDrawInterface final : public DDrawWrappedObject<IUnknown, IDirectDraw> {
 
@@ -72,6 +73,7 @@ namespace dxvk {
 
     Com<D3D3Interface, false> m_d3d3Intf;
     Com<D3D5Interface, false> m_d3d5Intf;
+    Com<D3D6Interface, false> m_d3d6Intf;
 
   };
 

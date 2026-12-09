@@ -8,6 +8,7 @@
 #include "../ddraw_palette.h"
 
 #include "../ddraw/ddraw_surface.h"
+#include "../ddraw/ddraw_interface.h"
 #include "../ddraw4/ddraw4_interface.h"
 #include "../ddraw7/ddraw7_interface.h"
 
@@ -25,7 +26,7 @@ namespace dxvk {
     // Hold a reference to the parent IDirectDraw object, since
     // it is needed to be able to create surfaces from this interface
     if (likely(commonIntf->GetDDInterface() != nullptr)) {
-      m_parentIntf = commonIntf->GetDDInterface();
+      m_ddrawIntf = commonIntf->GetDDInterface();
     } else {
       // Manually retrieve an IDirectDraw parent object if it doesn't otherwise exist,
       // which can happen if this interface is created directly from an IDirectDraw4 origin
@@ -35,7 +36,7 @@ namespace dxvk {
         throw DxvkError("DDraw2Interface: ERROR! Failed to retrieve a parent IDirectDraw interface!");
 
       // If this fails, we'll catch it in the DDraw2Interface creation call
-      m_parentIntf = new DDrawInterface(m_commonIntf.ptr(), std::move(ppvProxyObject));
+      m_ddrawIntf = new DDrawInterface(m_commonIntf.ptr(), std::move(ppvProxyObject));
     }
 
     // Note: IDirectDraw2 can never be the origin interface
@@ -121,50 +122,51 @@ namespace dxvk {
     }
     // Standard way of retrieving a D3D3 interface
     if (riid == __uuidof(IDirect3D)) {
-      if (m_commonIntf->GetDDInterface() != nullptr)
-        return m_commonIntf->GetDDInterface()->QueryInterface(riid, ppvObject);
+      // Initialize the IDirect3D interlocked object
+      if (unlikely(m_d3d3Intf == nullptr)) {
+        try {
+          m_d3d3Intf = new D3D3Interface(nullptr, m_commonIntf.ptr(), this);
+        } catch (const DxvkError& e) {
+          Logger::err(e.message());
+          return DDERR_GENERIC;
+        }
 
-      Com<D3D3Interface> d3d3Intf;
-      try {
-        d3d3Intf = new D3D3Interface(nullptr, m_commonIntf.ptr(), this);
-      } catch (const DxvkError& e) {
-        Logger::err(e.message());
-        return DDERR_GENERIC;
+        m_commonIntf->SetD3D3Interface(m_d3d3Intf.ptr());
       }
 
-      m_commonIntf->SetD3D3Interface(d3d3Intf.ptr());
-      *ppvObject = d3d3Intf.ref();
+      *ppvObject = m_d3d3Intf.ref();
 
       return S_OK;
     }
     // Standard way of retrieving a D3D5 interface
     if (riid == __uuidof(IDirect3D2)) {
-      if (m_commonIntf->GetDDInterface() != nullptr)
-        return m_commonIntf->GetDDInterface()->QueryInterface(riid, ppvObject);
-
-      Com<D3D5Interface> d3d5Intf;
-      try {
-        d3d5Intf = new D3D5Interface(nullptr, m_commonIntf.ptr(), this);
-      } catch (const DxvkError& e) {
-        Logger::err(e.message());
-        return DDERR_GENERIC;
+      // Initialize the IDirect3D2 interlocked object
+      if (unlikely(m_d3d5Intf == nullptr)) {
+        try {
+          m_d3d5Intf = new D3D5Interface(nullptr, m_commonIntf.ptr(), this);
+        } catch (const DxvkError& e) {
+          Logger::err(e.message());
+          return DDERR_GENERIC;
+        }
       }
 
-      *ppvObject = d3d5Intf.ref();
+      *ppvObject = m_d3d5Intf.ref();
 
       return S_OK;
     }
     // Standard way of retrieving a D3D6 interface
     if (unlikely(riid == __uuidof(IDirect3D3))) {
-      Com<D3D6Interface> d3d6Intf;
-      try {
-        d3d6Intf = new D3D6Interface(nullptr, m_commonIntf.ptr(), this);
-      } catch (const DxvkError& e) {
-        Logger::err(e.message());
-        return DDERR_GENERIC;
+      // Initialize the IDirect3D3 interlocked object
+      if (unlikely(m_d3d6Intf == nullptr)) {
+        try {
+          m_d3d6Intf = new D3D6Interface(nullptr, m_commonIntf.ptr(), this);
+        } catch (const DxvkError& e) {
+          Logger::err(e.message());
+          return DDERR_GENERIC;
+        }
       }
 
-      *ppvObject = d3d6Intf.ref();
+      *ppvObject = m_d3d6Intf.ref();
 
       return S_OK;
     }
