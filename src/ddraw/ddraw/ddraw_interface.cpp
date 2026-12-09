@@ -158,20 +158,17 @@ namespace dxvk {
     }
     // Standard way of retrieving a D3D6 interface
     if (unlikely(riid == __uuidof(IDirect3D3))) {
-      // GTA 2 queries for IDirect3D3 on IDirectDraw, after creating a
-      // IDirectDraw4 interface and a ton of surfaces... so forward the call
-      if (m_commonIntf->GetDD4Interface() != nullptr)
-        return m_commonIntf->GetDD4Interface()->QueryInterface(riid, ppvObject);
-
-      Com<D3D6Interface> d3d6Intf;
-      try {
-        d3d6Intf = new D3D6Interface(nullptr, m_commonIntf.ptr(), this);
-      } catch (const DxvkError& e) {
-        Logger::err(e.message());
-        return DDERR_GENERIC;
+      // Initialize the IDirect3D3 interlocked object
+      if (unlikely(m_d3d6Intf == nullptr)) {
+        try {
+          m_d3d6Intf = new D3D6Interface(nullptr, m_commonIntf.ptr(), this);
+        } catch (const DxvkError& e) {
+          Logger::err(e.message());
+          return DDERR_GENERIC;
+        }
       }
 
-      *ppvObject = d3d6Intf.ref();
+      *ppvObject = m_d3d6Intf.ref();
 
       return S_OK;
     }
