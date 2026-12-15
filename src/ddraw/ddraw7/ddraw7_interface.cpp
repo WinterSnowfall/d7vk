@@ -379,6 +379,15 @@ namespace dxvk {
     if (unlikely(lpEnumSurfacesCallback == nullptr))
       return DDERR_INVALIDPARAMS;
 
+    // Docs state: "If the DDENUMSURFACES_CANBECREATED flag is set, this method
+    // attempts to temporarily create a surface that meets the search criterion."
+    //
+    // As such, there is no need to proxy or wrap these surfaces at all,
+    // (moreover the surfaces are destroyed right after the callback ends, hence
+    // it can't be done in practice), so simply forward the call to DDraw
+    if (dwFlags & DDENUMSURFACES_CANBECREATED)
+      return m_proxied->EnumSurfaces(dwFlags, lpDDSD, lpContext, lpEnumSurfacesCallback);
+
     std::vector<AttachedSurface7> attachedSurfaces;
     HRESULT hr = m_proxied->EnumSurfaces(dwFlags, lpDDSD, reinterpret_cast<void*>(&attachedSurfaces), EnumAttachedSurfaces7Callback);
     if (unlikely(FAILED(hr)))
