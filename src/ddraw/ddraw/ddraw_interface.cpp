@@ -711,7 +711,7 @@ namespace dxvk {
         ps->RefreshSurfaceDescripton(true);
     }
 
-    if (d3dOptions->backBufferResize) {
+    if (d3dOptions->backBufferResize != BackBufferResize::Disabled) {
       const bool exclusiveMode = m_commonIntf->GetCooperativeLevel() & DDSCL_EXCLUSIVE;
 
       // Ignore any mode size dimensions when in windowed present mode

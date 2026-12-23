@@ -1766,6 +1766,13 @@ namespace dxvk {
     { R"(\\Conquest\.exe$)", {{
       { "ddraw.forceLegacyModeFilter",      "True" },
     }} },
+    /* Peggle (Deluxe) / Plants vs Zombies        *
+     * Works around some odd swapchain blit use   */
+    { R"(\\popcapgame1\.exe$)", {{
+      { "ddraw.forceLegacyPresent",         "True" },
+      { "ddraw.ignoreWindowedPresent",      "True" },
+      { "ddraw.backBufferResize",         "Forced" },
+    }} },
 
     /**********************************************/
     /* D3D6 GAMES                                 */

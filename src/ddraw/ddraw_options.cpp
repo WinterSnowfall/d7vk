@@ -24,9 +24,9 @@ namespace dxvk {
     this->forceLegacyBuffers      = config.getOption<bool>("ddraw.forceLegacyBuffers",      false);
     this->cpuProcessVertices      = config.getOption<bool>("ddraw.cpuProcessVertices",       true);
     this->ignoreDisplayModes      = config.getOption<bool>("ddraw.ignoreDisplayModes",      false);
-    this->backBufferResize        = config.getOption<bool>("ddraw.backBufferResize",        false);
     this->preserveAspectRatio     = config.getOption<bool>("ddraw.preserveAspectRatio",      true);
     this->forceLegacyPresent      = config.getOption<bool>("ddraw.forceLegacyPresent",      false);
+    this->ignoreWindowedPresent   = config.getOption<bool>("ddraw.ignoreWindowedPresent",   false);
     this->systemMemoryShadow      = config.getOption<bool>("ddraw.systemMemoryShadow",       true);
     this->forceRTFlip             = config.getOption<bool>("ddraw.forceRTFlip",             false);
     this->forceDCForwarding       = config.getOption<bool>("ddraw.forceDCForwarding",       false);
@@ -43,6 +43,15 @@ namespace dxvk {
     this->robustTextureLifeCycle  = config.getOption<bool>("ddraw.robustTextureLifeCycle",  false);
     this->supportOverlays         = config.getOption<bool>("ddraw.supportOverlays",          true);
     this->apitraceMode            = config.getOption<bool>("ddraw.apitraceMode",            false);
+
+    std::string backBufferResizeStr = Config::toLower(config.getOption<std::string>("ddraw.backBufferResize", "false"));
+    if (backBufferResizeStr == "true") {
+      this->backBufferResize = BackBufferResize::Enabled;
+    } else if (backBufferResizeStr == "forced") {
+      this->backBufferResize = BackBufferResize::Forced;
+    } else {
+      this->backBufferResize = BackBufferResize::Disabled;
+    }
 
     std::string alternatePixelCenterStr = Config::toLower(config.getOption<std::string>("ddraw.alternatePixelCenter", "false"));
     if (alternatePixelCenterStr == "true") {

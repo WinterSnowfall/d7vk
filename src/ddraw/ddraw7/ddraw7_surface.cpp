@@ -315,6 +315,12 @@ namespace dxvk {
 
       // Windowed mode presentation path
       if (!exclusiveMode && sourceSurface != nullptr && m_commonSurf->IsPrimarySurface()) {
+        if (unlikely(m_commonIntf->GetOptions()->ignoreWindowedPresent)) {
+          return m_proxied->Blt(lpDestRect,
+                                sourceSurface != nullptr ? sourceSurface->GetProxied() : nullptr,
+                                lpSrcRect, dwFlags, lpDDBltFx);
+        }
+
         // TODO: Handle this properly, not by uploading the RT again
         DDraw7Surface* renderTarget = m_commonSurf->GetCommonD3DDevice()->GetCurrentRenderTarget7();
 
@@ -385,6 +391,12 @@ namespace dxvk {
 
       // Windowed mode presentation path
       if (!exclusiveMode && sourceSurface != nullptr && m_commonSurf->IsPrimarySurface()) {
+        if (unlikely(m_commonIntf->GetOptions()->ignoreWindowedPresent)) {
+          return m_proxied->BltFast(dwX, dwY,
+                                    sourceSurface != nullptr ? sourceSurface->GetProxied() : nullptr,
+                                    lpSrcRect, dwTrans);
+        }
+
         // TODO: Handle this properly, not by uploading the RT again
         DDraw7Surface* renderTarget = m_commonSurf->GetCommonD3DDevice()->GetCurrentRenderTarget7();
 

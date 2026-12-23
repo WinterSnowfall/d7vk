@@ -425,6 +425,12 @@ namespace dxvk {
 
       // Windowed mode presentation path
       if (!exclusiveMode && sourceSurface != nullptr && m_commonSurf->IsPrimarySurface()) {
+        if (unlikely(m_commonIntf->GetOptions()->ignoreWindowedPresent)) {
+          return m_proxied->Blt(lpDestRect,
+                                sourceSurface != nullptr ? sourceSurface->GetProxied() : nullptr,
+                                lpSrcRect, dwFlags, lpDDBltFx);
+        }
+
         // TODO: Handle this properly, not by uploading the RT again
         DDrawSurface* renderTarget = m_commonSurf->GetCommonD3DDevice()->GetCurrentRenderTarget();
 
@@ -495,6 +501,12 @@ namespace dxvk {
 
       // Windowed mode presentation path
       if (!exclusiveMode && sourceSurface != nullptr && m_commonSurf->IsPrimarySurface()) {
+        if (unlikely(m_commonIntf->GetOptions()->ignoreWindowedPresent)) {
+          return m_proxied->BltFast(dwX, dwY,
+                                    sourceSurface != nullptr ? sourceSurface->GetProxied() : nullptr,
+                                    lpSrcRect, dwTrans);
+        }
+
         // TODO: Handle this properly, not by uploading the RT again
         DDrawSurface* renderTarget = m_commonSurf->GetCommonD3DDevice()->GetCurrentRenderTarget();
 
@@ -1237,10 +1249,11 @@ namespace dxvk {
     const DWORD cooperativeLevel = m_commonIntf->GetCooperativeLevel();
 
     // Ignore any mode size dimensions when in windowed present mode
-    if (d3dOptions->backBufferResize && (cooperativeLevel & DDSCL_EXCLUSIVE)) {
+    if (d3dOptions->backBufferResize != BackBufferResize::Disabled && (cooperativeLevel & DDSCL_EXCLUSIVE)) {
       DDrawModeSize* modeSize = m_commonIntf->GetModeSize();
       // Wayland apparently needs this for somewhat proper back buffer sizing
-      if ((modeSize->width  && modeSize->width  < desc->dwWidth)
+      if (d3dOptions->backBufferResize == BackBufferResize::Forced
+       || (modeSize->width  && modeSize->width  < desc->dwWidth)
        || (modeSize->height && modeSize->height < desc->dwHeight)) {
         Logger::warn("DDrawSurface::CreateDeviceInternal: Back buffer resizing has known limitations");
 
@@ -1252,7 +1265,7 @@ namespace dxvk {
         if (d3dOptions->preserveAspectRatio) {
           GetCenteredRect(&presentRect, desc->dwWidth, desc->dwHeight, modeSize->width, modeSize->height);
         } else {
-          GetStretchedRect(&presentRect, desc->dwWidth, desc->dwHeight);
+          GetStretchedRect(&presentRect, desc->dwWidth, desc->dwHeight, modeSize->width, modeSize->height);
         }
       }
     }
