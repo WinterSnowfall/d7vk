@@ -7,6 +7,12 @@
 
 namespace dxvk {
 
+  enum class BackBufferResize {
+    Disabled,
+    Enabled,
+    Forced
+  };
+
   enum class AlternatePixelCenter {
     Disabled,
     Enabled,
@@ -94,14 +100,14 @@ namespace dxvk {
     /// Ignore any display mode setting done by the application
     bool ignoreDisplayModes;
 
-    /// Resize the back buffer to the current display mode size
-    bool backBufferResize;
-
     /// Preserve the current aspect ratio during back buffer resize
     bool preserveAspectRatio;
 
     /// Blits back to the proxied flippable surface and back again for presentation
     bool forceLegacyPresent;
+
+    /// Don't use the standard windowed presentation path
+    bool ignoreWindowedPresent;
 
     /// Creates shadow surfaces in system memory, which usually speeds up locking but might cause issues
     bool systemMemoryShadow;
@@ -150,6 +156,9 @@ namespace dxvk {
 
     /// Extends features and relaxes validations to enable apitrace debugging
     bool apitraceMode;
+
+    /// Resize the back buffer to the current display mode size
+    BackBufferResize backBufferResize;
 
     /// Half-texel correction offset for X/Y vertex position
     AlternatePixelCenter alternatePixelCenter;

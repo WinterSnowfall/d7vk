@@ -1604,14 +1604,25 @@ namespace dxvk {
     }
   }
 
-  inline void GetStretchedRect(RECT* stretchedRect, DWORD width, DWORD height) {
+  inline void GetStretchedRect(RECT* stretchedRect, DWORD width, DWORD height, DWORD modeWidth, DWORD modeHeight) {
     stretchedRect->left   = 0u;
     stretchedRect->top    = 0u;
-    stretchedRect->right  = width;
-    stretchedRect->bottom = height;
+    // Cater to situations where we need to scale up to the mode resolution, rather than down
+    stretchedRect->right  = width >= modeWidth ? width : modeWidth;
+    stretchedRect->bottom = height >= modeHeight ? height : modeHeight;
   }
 
   inline void GetCenteredRect(RECT* scaledRect, DWORD width, DWORD height, DWORD modeWidth, DWORD modeHeight) {
+    // Cater to situations where we need to scale up to the mode resolution, rather than down
+    if (unlikely(width < modeWidth))
+      std::exchange(width, modeWidth);
+    if (unlikely(height < modeHeight))
+      std::exchange(height, modeHeight);
+
+    // Very unlikely to ever hit this, but better safe than sorry
+    if (unlikely(!modeWidth || !modeHeight))
+      return;
+
     // We can't know what odd resolutions we get, so acount for any width/height ratio
     const float scaleRatioX = static_cast<float>(width) / static_cast<float>(modeWidth);
     const float scaleRatioY = static_cast<float>(height) / static_cast<float>(modeHeight);

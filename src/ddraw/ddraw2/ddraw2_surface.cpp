@@ -274,12 +274,12 @@ namespace dxvk {
       return DDERR_UNSUPPORTED;
     }
 
-    DDraw2Surface* sourceSurf = static_cast<DDraw2Surface*>(lpDDSrcSurface);
+    DDraw2Surface* sourceSurface = static_cast<DDraw2Surface*>(lpDDSrcSurface);
 
     // Write back any dirty surface data from bound D3D9 back buffers or
     // depth stencils, for both the source surface and the current surface
-    if (likely(sourceSurf != nullptr)) {
-      sourceSurf->DownloadSurfaceData();
+    if (likely(sourceSurface != nullptr)) {
+      sourceSurface->DownloadSurfaceData();
     }
     // No point in downloading the destination surface if it's going to be overwritten
     if ((lpDDBltFx == nullptr || (dwFlags & DDBLT_COLORFILL) || (dwFlags & DDBLT_DEPTHFILL)) &&
@@ -294,12 +294,18 @@ namespace dxvk {
       const bool exclusiveMode = m_commonIntf->GetCooperativeLevel() & DDSCL_EXCLUSIVE;
 
       // Windowed mode presentation path
-      if (!exclusiveMode && sourceSurf != nullptr && m_commonSurf->IsPrimarySurface()) {
+      if (!exclusiveMode && sourceSurface != nullptr && m_commonSurf->IsPrimarySurface()) {
+        if (unlikely(m_commonIntf->GetOptions()->ignoreWindowedPresent)) {
+          return m_proxied->Blt(lpDestRect,
+                                sourceSurface != nullptr ? sourceSurface->GetProxied() : nullptr,
+                                lpSrcRect, dwFlags, lpDDBltFx);
+        }
+
         // TODO: Handle this properly, not by uploading the RT again
-        DDrawSurface* sourceSurfOrig = sourceSurf->GetCommonSurface()->GetDDSurface();
+        DDrawSurface* sourceSurfaceOrig = sourceSurface->GetCommonSurface()->GetDDSurface();
         DDrawSurface* renderTarget = m_commonSurf->GetCommonD3DDevice()->GetCurrentRenderTarget();
 
-        if (sourceSurfOrig == renderTarget) {
+        if (sourceSurfaceOrig == renderTarget) {
           renderTarget->InitializeOrUploadD3D9();
           d3d9Device->Present(NULL, NULL, NULL, NULL);
           return DD_OK;
@@ -308,7 +314,7 @@ namespace dxvk {
     }
 
     HRESULT hr = GetProxiedOrShadow()->Blt(lpDestRect,
-                                           sourceSurf != nullptr ? sourceSurf->GetProxiedOrShadow() : nullptr,
+                                           sourceSurface != nullptr ? sourceSurface->GetProxiedOrShadow() : nullptr,
                                            lpSrcRect, dwFlags, lpDDBltFx);
     if (unlikely(FAILED(hr)))
       return hr;
@@ -346,14 +352,14 @@ namespace dxvk {
       return DDERR_UNSUPPORTED;
     }
 
-    DDraw2Surface* sourceSurf = static_cast<DDraw2Surface*>(lpDDSrcSurface);
+    DDraw2Surface* sourceSurface = static_cast<DDraw2Surface*>(lpDDSrcSurface);
 
     const RECT* sourceFullSurfaceRect = nullptr;
     // Write back any dirty surface data from bound D3D9 back buffers or
     // depth stencils, for both the source surface and the current surface
-    if (likely(sourceSurf != nullptr)) {
-      sourceSurf->DownloadSurfaceData();
-      sourceFullSurfaceRect = sourceSurf->GetCommonSurface()->GetFullSurfaceRect();
+    if (likely(sourceSurface != nullptr)) {
+      sourceSurface->DownloadSurfaceData();
+      sourceFullSurfaceRect = sourceSurface->GetCommonSurface()->GetFullSurfaceRect();
     }
     // No point in downloading the destination surface if it's going to be overwritten
     if (dwX == 0 && dwY == 0 && (dwTrans & DDBLTFAST_NOCOLORKEY) &&
@@ -368,12 +374,18 @@ namespace dxvk {
       const bool exclusiveMode = m_commonIntf->GetCooperativeLevel() & DDSCL_EXCLUSIVE;
 
       // Windowed mode presentation path
-      if (!exclusiveMode && sourceSurf != nullptr && m_commonSurf->IsPrimarySurface()) {
+      if (!exclusiveMode && sourceSurface != nullptr && m_commonSurf->IsPrimarySurface()) {
+        if (unlikely(m_commonIntf->GetOptions()->ignoreWindowedPresent)) {
+          return m_proxied->BltFast(dwX, dwY,
+                                    sourceSurface != nullptr ? sourceSurface->GetProxied() : nullptr,
+                                    lpSrcRect, dwTrans);
+        }
+
         // TODO: Handle this properly, not by uploading the RT again
-        DDrawSurface* sourceSurfOrig = sourceSurf->GetCommonSurface()->GetDDSurface();
+        DDrawSurface* sourceSurfaceOrig = sourceSurface->GetCommonSurface()->GetDDSurface();
         DDrawSurface* renderTarget = m_commonSurf->GetCommonD3DDevice()->GetCurrentRenderTarget();
 
-        if (sourceSurfOrig == renderTarget) {
+        if (sourceSurfaceOrig == renderTarget) {
           renderTarget->InitializeOrUploadD3D9();
           d3d9Device->Present(NULL, NULL, NULL, NULL);
           return DD_OK;
@@ -382,7 +394,7 @@ namespace dxvk {
     }
 
     HRESULT hr = GetProxiedOrShadow()->BltFast(dwX, dwY,
-                                               sourceSurf != nullptr ? sourceSurf->GetProxiedOrShadow() : nullptr,
+                                               sourceSurface != nullptr ? sourceSurface->GetProxiedOrShadow() : nullptr,
                                                lpSrcRect, dwTrans);
     if (unlikely(FAILED(hr)))
       return hr;

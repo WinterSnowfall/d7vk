@@ -257,10 +257,11 @@ namespace dxvk {
     const DWORD cooperativeLevel = m_commonIntf->GetCooperativeLevel();
 
     // Ignore any mode size dimensions when in windowed present mode
-    if (d3dOptions->backBufferResize && (cooperativeLevel & DDSCL_EXCLUSIVE)) {
+    if (d3dOptions->backBufferResize != BackBufferResize::Disabled && (cooperativeLevel & DDSCL_EXCLUSIVE)) {
       DDrawModeSize* modeSize = m_commonIntf->GetModeSize();
       // Wayland apparently needs this for somewhat proper back buffer sizing
-      if ((modeSize->width  && modeSize->width  < desc.dwWidth)
+      if (d3dOptions->backBufferResize == BackBufferResize::Forced
+       || (modeSize->width  && modeSize->width  < desc.dwWidth)
        || (modeSize->height && modeSize->height < desc.dwHeight)) {
         Logger::warn("D3D7Interface::CreateDevice: Back buffer resizing has known limitations");
 
@@ -272,7 +273,7 @@ namespace dxvk {
         if (d3dOptions->preserveAspectRatio) {
           GetCenteredRect(&presentRect, desc.dwWidth, desc.dwHeight, modeSize->width, modeSize->height);
         } else {
-          GetStretchedRect(&presentRect, desc.dwWidth, desc.dwHeight);
+          GetStretchedRect(&presentRect, desc.dwWidth, desc.dwHeight, modeSize->width, modeSize->height);
         }
       }
     }
