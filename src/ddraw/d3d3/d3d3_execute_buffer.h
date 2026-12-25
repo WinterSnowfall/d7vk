@@ -19,8 +19,6 @@ namespace dxvk {
 
     D3D3ExecuteBuffer(D3D3Device* pParent, D3DEXECUTEBUFFERDESC* pDesc);
 
-    ~D3D3ExecuteBuffer();
-
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
 
     HRESULT STDMETHODCALLTYPE GetExecuteData(LPD3DEXECUTEDATA lpData);

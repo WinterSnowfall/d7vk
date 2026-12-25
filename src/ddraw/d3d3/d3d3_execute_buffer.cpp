@@ -7,9 +7,6 @@ namespace dxvk {
     m_buffer.resize(pDesc->dwBufferSize);
   }
 
-  D3D3ExecuteBuffer::~D3D3ExecuteBuffer() {
-  }
-
   HRESULT STDMETHODCALLTYPE D3D3ExecuteBuffer::QueryInterface(REFIID riid, void** ppvObject) {
     if (unlikely(ppvObject == nullptr))
       return E_POINTER;

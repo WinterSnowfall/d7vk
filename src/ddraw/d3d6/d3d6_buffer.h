@@ -25,8 +25,6 @@ namespace dxvk {
           D3DVERTEXBUFFERDESC* pDesc,
           DWORD creationFlags);
 
-    ~D3D6VertexBuffer();
-
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
 
     HRESULT STDMETHODCALLTYPE GetVertexBufferDesc(LPD3DVERTEXBUFFERDESC lpVBDesc);

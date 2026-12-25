@@ -29,9 +29,6 @@ namespace dxvk {
       m_commonBuffer->InitializeD3D9();
   }
 
-  D3D6VertexBuffer::~D3D6VertexBuffer() {
-  }
-
   HRESULT STDMETHODCALLTYPE D3D6VertexBuffer::QueryInterface(REFIID riid, void** ppvObject) {
     if (unlikely(ppvObject == nullptr))
       return E_POINTER;

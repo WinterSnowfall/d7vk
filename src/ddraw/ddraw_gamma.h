@@ -17,8 +17,6 @@ namespace dxvk {
          Com<IDirectDrawGammaControl>&& proxyGamma,
          IUnknown* pParent);
 
-    ~DDrawGammaControl();
-
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
 
     HRESULT STDMETHODCALLTYPE GetGammaRamp(DWORD dwFlags, LPDDGAMMARAMP lpRampData);

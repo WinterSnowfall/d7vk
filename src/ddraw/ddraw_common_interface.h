@@ -35,8 +35,6 @@ namespace dxvk {
           Com<d3d9::IDirect3D9>&& d3d9Intf,
           IDxvkLegacyD3DInterfaceBridge* intfBridge);
 
-    ~DDrawCommonInterface();
-
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
 
     D3D3Interface* GetOrCreateD3D3Interface();

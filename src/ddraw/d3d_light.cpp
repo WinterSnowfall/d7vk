@@ -11,6 +11,8 @@ namespace dxvk {
   }
 
   D3DLight::~D3DLight() {
+    if (m_viewport != nullptr)
+      m_viewport->DeleteLight(this);
   }
 
   HRESULT STDMETHODCALLTYPE D3DLight::QueryInterface(REFIID riid, void** ppvObject) {

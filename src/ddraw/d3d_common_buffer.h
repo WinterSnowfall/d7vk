@@ -19,8 +19,6 @@ namespace dxvk {
           DWORD creationFlags
     );
 
-    ~D3DCommonBuffer();
-
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
 
     HRESULT InitializeD3D9();

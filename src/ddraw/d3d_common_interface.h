@@ -21,8 +21,6 @@ namespace dxvk {
           Com<d3d9::IDirect3D9>&& d3d9Intf,
           Com<IDxvkLegacyD3DInterfaceBridge>&& intfBridge);
 
-    ~D3DCommonInterface();
-
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
 
     HRESULT EvictManagedTextures(DDrawCommonInterface* commonIntf);

@@ -14,9 +14,6 @@ namespace dxvk {
     , m_commonSurf ( commonSurf ) {
   }
 
-  DDrawGammaControl::~DDrawGammaControl() {
-  }
-
   HRESULT STDMETHODCALLTYPE DDrawGammaControl::QueryInterface(REFIID riid, void** ppvObject) {
     if (unlikely(ppvObject == nullptr))
       return E_POINTER;

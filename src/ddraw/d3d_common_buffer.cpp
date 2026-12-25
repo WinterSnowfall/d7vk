@@ -15,9 +15,6 @@ namespace dxvk {
     , m_size ( m_stride * pDesc->dwNumVertices ) {
   }
 
-  D3DCommonBuffer::~D3DCommonBuffer() {
-  }
-
   HRESULT STDMETHODCALLTYPE D3DCommonBuffer::QueryInterface(REFIID riid, void** ppvObject) {
     *ppvObject = ref(this);
     return S_OK;

@@ -14,9 +14,6 @@ namespace dxvk {
     , m_bridge   ( std::move(intfBridge) ) {
   }
 
-  D3DCommonInterface::~D3DCommonInterface() {
-  }
-
   HRESULT STDMETHODCALLTYPE D3DCommonInterface::QueryInterface(REFIID riid, void** ppvObject) {
     *ppvObject = ref(this);
     return S_OK;

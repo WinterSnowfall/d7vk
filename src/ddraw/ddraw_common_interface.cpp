@@ -31,9 +31,6 @@ namespace dxvk {
     }
   }
 
-  DDrawCommonInterface::~DDrawCommonInterface() {
-  }
-
   HRESULT STDMETHODCALLTYPE DDrawCommonInterface::QueryInterface(REFIID riid, void** ppvObject) {
     *ppvObject = ref(this);
     return S_OK;
