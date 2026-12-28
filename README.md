@@ -6,12 +6,16 @@ A Vulkan-based translation layer for Direct3D 7, 6, 5 and 3, which allows runnin
 > D3D retained-mode applications are NOT supported, since the project only aims to implement immediate-mode.
 
 > [!TIP]
-> There is no benefit to using D7VK with DirectDraw-only (2D accelerated) games, as calls will simply be proxied to the underlying DDraw implementation. Projects such as [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) may also be helpful in such cases, should Wine/Windows exhibit issues.
-
-> [!NOTE]
-> D3D7/6/5/3 support is also available in [DXVK-Sarek](https://github.com/pythonlover02/DXVK-Sarek), in case you are using older graphics hardware.
+> There is no benefit to using D7VK with DirectDraw-only (2D accelerated) games, as calls will simply be proxied to the underlying DDraw implementation. Projects such as [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) may be helpful in such cases, should Wine/Windows exhibit issues.
 
 ## FAQ
+
+### What are D7VK's hardware/driver level requirements?
+
+D7VK relies on an extended (as in backwards compatible) version of DXVK's D3D9 fixed function implementation. As such, all of the upstream Vulkan API requirements stated for D3D9 use apply to D7VK as well, including those explicitly needed for SWVP support, which is even more relevant in early D3D APIs. If no compatible drivers are detected, then initialization will outright fail, same as with upstream DXVK. For more details, please refer to DXVK's driver support wiki, available [here](https://github.com/doitsujin/dxvk/wiki/Driver-support).
+
+> [!NOTE]
+Should you be unable to upgrade your driver and/or hardware to meet these requirements, consider using [DXVK-Sarek](https://github.com/pythonlover02/DXVK-Sarek) instead, which includes a port of D7VK's D3D7/6/5/3 implementation. Please refer to the project's own documentation on how to leverage it, since D7VK is solely focused on tracking the upstream DXVK codebase.
 
 ### Will D7VK work with every game out there?
 
@@ -33,10 +37,6 @@ All APIs prior to D3D8 fall under the cursed umbrella of DDraw, so it makes abso
 - D3D1 never existed, because the first release of DirectX didn't include a 3D component at all.
 - Direct3D (2) was added in DirectX 2 and was left mostly unchanged in DirectX 3, so D3D2 and D3D3 are interchangeable terms, with a purely historical distinction.
 - [DirectX 4 was never released](https://devblogs.microsoft.com/oldnewthing/20040122-00/?p=40963), and the prototyped D3D4 implementation was ultimately restructured into what became D3D5.
-
-### I don't have a Vulkan 1.4 capable GPU, so I can't use D7VK!
-
-Then this is your lucky day, because through the efforts of [pythonlover02](https://github.com/pythonlover02), D7VK, aka D3D7/6/5/3 support for DXVK, was ported back to [DXVK-Sarek](https://github.com/pythonlover02/DXVK-Sarek). Apart from a few features which are missing in Sarek's aging codebase, you're getting everything D7VK has to offer, and you can now run it even on a Vulkan 1.1 capable GPU.
 
 ### On Wayland all I get is a tiny picture on the top left corner of my screen, help!
 
@@ -70,9 +70,6 @@ Yes, use `ddraw.emulateFSAA = Forced`. Note that dynamic FSAA emulation is suppo
 > Please keep in mind that force enabling AA may not work well in all cases, and screen edge artifacting and/or GUI element corruption, along with text/font artifacting are possible (and unavoidable) consequences.
 
 Should you encounter any situation in which AA support is listed as unavailable or greyed out by an application (without it being forced, as per the above), please raise an issue on our tracker.
-
-> [!WARNING]
-> In [DXVK-Sarek](https://github.com/pythonlover02/DXVK-Sarek) you'll only be able to (optionally) force enable FSAA emulation, as the backend functionality required to let games dynamically control the AA state is missing.
 
 ### Does D7VK support 4K+ resolutions?
 
@@ -129,9 +126,6 @@ Listed below are the DLL requirements for using D7VK with any single API.
 - d3d6: `ddraw.dll`
 - d3d5: `ddraw.dll`
 - d3d3: `ddraw.dll`
-
-> [!IMPORTANT]
-> [DXVK-Sarek](https://github.com/pythonlover02/DXVK-Sarek) will also require the `d3d9.dll` file for each of the above listed APIs, in addition to `ddraw.dll`.
 
 ### HUD
 
